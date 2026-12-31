@@ -16,6 +16,7 @@ npm test                          # los 15 niveles tienen solución, y la guarda
 npm run build                     # dist/
 npx vite preview --port 5181      # sirve dist/ para las herramientas siguientes
 node tools/play.mjs 1 15          # partida completa con ratón real (añade la URL y «t» para pantalla de móvil)
+node tools/touch.mjs              # gestos táctiles: toques, barridos, raíl, dedo apoyado y pellizco
 node tools/audio-check.mjs        # niveles de la música y los efectos
 node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 ```
@@ -23,6 +24,7 @@ node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 ## Estructura
 | Carpeta | Contenido |
 |---|---|
+| `src/input.js` | gestos con dedo y ratón |
 | `src/core` | óptica (8 direcciones, color por bits), resolución automática y niveles |
 | `src/gfx` | render: isla, piezas, haces, agua, cielo y posproceso |
 | `src/audio` | música generativa y efectos (WebAudio) |

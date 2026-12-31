@@ -26,6 +26,7 @@ export class Post {
       { tScene: { value: this.main.texture }, tDepth: { value: depth }, tBloom: { value: null }, tSoft: { value: null }, tSoft2: { value: null }, uRes: { value: new THREE.Vector2() }, uCam: { value: new THREE.Vector4(0.1, 400, 14, 5) }, uSun: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uTime: { value: 0 }, uExp: { value: 1 }, uBloom: { value: 0.17 }, uFade: { value: 0 }, uDof: { value: 1 }, uSat: { value: 1.12 }, uVeil: { value: new THREE.Color(0.02, 0.02, 0.06) } });
   }
   size(w, h) { this.main.setSize(w, h); let a = w; let b = h; this.dn.forEach((t, i) => { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); t.setSize(a, b); if (i < N - 1) this.up[i].setSize(a, b); }); }
+  msaa(n) { if (this.main.samples === n) return; this.main.dispose(); this.main.samples = n; }
   draw(m, target) { this.quad.material = m; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
   render(scene, camera) {
     const { r } = this; r.setRenderTarget(this.main); r.setClearColor(0, 1); r.clear(); r.render(scene, camera);

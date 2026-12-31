@@ -38,6 +38,7 @@ export class Water {
     this.mesh = new Reflector(new THREE.PlaneGeometry(420, 420), { textureWidth: res, textureHeight: res, clipBias: 0.002, shader, multisample: 0 });
     Object.assign(this.mesh.material.uniforms, pick('uInfo', 'uInfoRect', 'uBeamMap', 'uBeamRect', 'uWake', 'uWakeCol', ...SKY_KEYS));
     this.mesh.rotation.x = -Math.PI / 2; this.mesh.position.y = WATER_Y; this.mesh.frustumCulled = false;
+    this.every = 1; let n = 0; const draw = this.mesh.onBeforeRender; this.mesh.onBeforeRender = (...a) => { if (n++ % this.every === 0) draw.apply(this.mesh, a); };
   }
   palette(w) { this.mesh.material.uniforms.uDeep.value.set(w.water[0]); this.mesh.material.uniforms.uShal.value.set(w.water[1]); }
 }

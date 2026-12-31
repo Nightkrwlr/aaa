@@ -14,7 +14,7 @@ try { game = new Game(document.getElementById('gl'), audio, { quality: store.dat
 const ui = new UI(root, { game, audio, store, levels: LEVELS, titleL: TITLE, fatal });
 if (game) {
   game.load(TITLE); let last = performance.now(); let hidden = false;
-  const loop = (now) => { requestAnimationFrame(loop); if (hidden) return; const ms = now - last; last = now; game.update(Math.min(0.05, ms / 1000)); game.render(); ui.frame(); if (ms < 200) game.adapt(ms); };
+  const loop = (now) => { requestAnimationFrame(loop); if (hidden) return; const ms = now - last; last = now; game.update(Math.min(0.1, ms / 1000)); game.render(); ui.frame(); if (ms < 200) game.adapt(ms); };
   if (!Q.has('manual')) requestAnimationFrame((t) => { last = t; loop(t); });
   document.addEventListener('visibilitychange', () => { hidden = document.hidden; last = performance.now(); audio.suspend(hidden); });
   game.fadeT = 0;
