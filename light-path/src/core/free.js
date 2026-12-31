@@ -2,14 +2,14 @@
  * Óptica libre: la luz viaja en cualquier ángulo y cada espejo refleja según su orientación real, sin rejilla ni posiciones fijas.
  * Módulo puro, con el mismo resultado que `trace` de optics.js (segs, goals, bells, motes, open, solved) para que el juego use uno u otro.
  *
- * Las piezas son discos de radio generoso: basta con que el rayo toque cualquier parte de un loto o de un espejo. El rayo se refleja en el
- * punto del cristal al que llega, así que barrer con un espejo mueve la luz de forma continua, sin saltos.
+ * Las piezas son discos de radio generoso: basta con que el rayo toque cualquier parte de un loto o de un espejo. Nada atrae al rayo: siempre
+ * se dibuja en su ángulo real hasta el punto exacto al que llega, así que barrer con un espejo mueve la luz de forma continua.
  */
 import { cellOf } from './optics.js';
 const STEP = Math.PI / 8;
 /** radio de cada pieza, en casillas */
-export const RADIUS = { mirror: 0.4, split: 0.4, goal: 0.46, prism: 0.38, filter: 0.4, portal: 0.4, bell: 0.4, gate: 0.42, mote: 0.36, rock: 0.36, src: 0.3 };
-const GLASS = 0.33; const EDGE = Math.sin(0.05); // media anchura del cristal · de canto (menos de 3°) la luz pasa rozando
+export const RADIUS = { mirror: 0.42, split: 0.42, goal: 0.46, prism: 0.38, filter: 0.4, portal: 0.4, bell: 0.4, gate: 0.42, mote: 0.36, rock: 0.36, src: 0.3 };
+const GLASS = 0.42; const EDGE = Math.sin(0.05); // media anchura del cristal · de canto (menos de 3°) la luz pasa rozando
 const MAX = 72; const DEEP = 26;
 
 /** posición y ángulo reales de cada pieza a partir del estado (r y s pueden tener decimales) */
@@ -34,8 +34,8 @@ function pass(level, pose, openGates) {
       let at = t; let x = b.x + b.dx * t; let y = b.y + b.dy * t;
       if (p.t === 'mirror' || p.t === 'split') {
         const mx = Math.cos(P.a); const my = Math.sin(P.a); const cross = b.dx * my - b.dy * mx; if (Math.abs(cross) < EDGE) continue;
-        const u = Math.max(-GLASS, Math.min(GLASS, (ey * b.dx - ex * b.dy) / cross)); x = P.x + mx * u; y = P.y + my * u; at = (x - b.x) * b.dx + (y - b.y) * b.dy; // punto del cristal al que llega
-      } else if (p.t === 'rock' || p.t === 'gate' || p.t === 'src') { at = t - cap * 0.85; x = b.x + b.dx * at; y = b.y + b.dy * at; } else if (p.t === 'goal') { x = P.x; y = P.y; } // el loto recoge la luz en su corazón
+const u = (ey * b.dx - ex * b.dy) / cross; if (Math.abs(u) > GLASS) continue; x = P.x + mx * u; y = P.y + my * u; at = (x - b.x) * b.dx + (y - b.y) * b.dy; if (at <= 0.02) continue; // punto del cristal al que llega
+      } else if (p.t === 'rock' || p.t === 'gate' || p.t === 'src') { at = t - cap * 0.85; x = b.x + b.dx * at; y = b.y + b.dy * at; }
       if (at < len) { len = Math.max(0.01, at); end = i; hx = x; hy = y; }
     }
     if (end < 0) { hx = b.x + b.dx * len; hy = b.y + b.dy * len; }

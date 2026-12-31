@@ -22,14 +22,17 @@ export function bindInput(G) {
   const pose = (D, v) => { if (D.mode === 'turn') { D.P.angleT = D.P.angle = v * STEP; return; } const R = D.P.p.rail; const s = G.state.s[D.P.i]; const n = R.length - 1; D.P.sx = ((v - s) * (R[n][0] - R[0][0])) / n; D.P.sz = ((v - s) * (R[n][1] - R[0][1])) / n; };
   const commit = (D, n, free) => { if (D.mode === 'turn') G.orient(D.P.i, mod8(n), free); else G.carry(D.P.i, n, free); };
 
-  const now = () => G.now?.() ?? performance.now();
+  G.lag = G.lagT = 24; const now = () => G.now?.() ?? performance.now();
   /** nueva posición del dedo, con la hora a la que de verdad se tocó; al frenar se hace caso antes, para no pasarse */
-  const aim = (D, to, t) => { const ms = t - D.at; if (ms > 0.5) { const v = ((to - D.to) * 1000) / Math.max(ms, 4); const slowing = v * D.vel < 0 || Math.abs(v) < Math.abs(D.vel); D.vel += (v - D.vel) * (1 - Math.exp(-ms / (slowing ? 10 : 26))); D.at = t; } D.to = to; };
-  /** giro libre: la pieza sigue al dedo y nada más; al soltar se queda exactamente donde se ve. Despacio filtra más, para afinar sin temblor */
+  const aim = (D, to, t) => { if (G.free) { const l = D.trail[D.trail.length - 1]; const age = now() - l.t; if (D.got && age < 90) G.lagT = clamp(Math.max(age + 3, G.lagT - 0.25), 18, 75); if (t > l.t) D.trail.push({ t, v: to }); else l.v = to; D.got = true; D.to = to; return; } const ms = t - D.at; if (ms > 0.5) { const v = ((to - D.to) * 1000) / Math.max(ms, 4); const slowing = v * D.vel < 0 || Math.abs(v) < Math.abs(D.vel); D.vel += (v - D.vel) * (1 - Math.exp(-ms / (slowing ? 10 : 26))); D.at = t; } D.to = to; };
+  /**
+   * Giro libre: la pieza va por donde ha pasado el dedo y nada más. Se dibuja un pelo por detrás, uniendo toques reales, así que es suave
+   * sin tener que adivinar. Ese retraso es el que necesita cada móvil según cada cuánto entrega los toques (de 18 a 75 ms): si el dedo para, para; nunca se pasa ni vuelve atrás. Al soltar se queda exactamente donde se ve.
+   */
   const stepFree = (D, dt) => {
     if (D.done) { finish(D); return; }
-    const late = Math.max(0, now() - D.at); if (late > 70) D.vel *= Math.exp(-dt * 18); const k = ease(dt, 30 + 25 * clamp(Math.abs(D.vel) / 2, 0, 1));
-    const goal = clamp(D.to + (D.vel * Math.min(late, 48) * clamp(Math.abs(D.vel) / 1.5, 0, 1)) / 1000, D.lo, D.hi); D.near += (goal - D.near) * k; D.raw += (D.near - D.raw) * k;
+    G.lag += (G.lagT - G.lag) * ease(dt, 9); const t = D.clock = Math.max(D.clock, now() - G.lag); const Q = D.trail; while (Q.length > 1 && Q[1].t <= t) Q.shift(); const [a, b] = Q; const goal = !b || t <= a.t ? a.v : a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t);
+    D.raw += (goal - D.raw) * ease(dt, 45 + 75 * clamp(Math.abs(goal - D.raw) * 6, 0, 1)); if (Math.abs(goal - D.raw) < 0.002) D.raw = goal;
     if (!D.did) { if (Math.abs(D.raw - D.base) < 0.004) return; G.push(); D.did = true; } G.put(D.P.i, D.mode, D.raw); pose(D, D.raw);
   };
   /** un fotograma de movimiento; lo llama Game.update */
@@ -54,9 +57,9 @@ export function bindInput(G) {
   };
   G.stepMove = (dt) => { if (G.move) step(G.move, dt); }; G.endMove = () => { if (G.move) { G.move.done = true; finish(G.move); } };
   const start = (D, mode) => {
-    G.endMove(); D.mode = mode; const { P } = D; P.live = true; const at = mode === 'turn' ? P.angle / STEP : G.state.s[P.i]; Object.assign(D, { raw: at, near: at, to: at, base: at, vel: 0, at: D.at, soft: SOFT, lo: mode === 'turn' ? -Infinity : 0, hi: mode === 'turn' ? Infinity : P.p.rail.length - 1, n: Math.round(at), said: Math.round(at), r0: mode === 'turn' ? G.state.r[P.i] : G.state.s[P.i], acc: 0, pull: 0, free: false, did: false, done: false }); G.move = D;
+    G.endMove(); D.mode = mode; const { P } = D; P.live = true; const at = mode === 'turn' ? P.angle / STEP : G.state.s[P.i]; Object.assign(D, { raw: at, near: at, to: at, base: at, vel: 0, at: D.at, trail: [{ t: D.at, v: at }], clock: 0, soft: SOFT, lo: mode === 'turn' ? -Infinity : 0, hi: mode === 'turn' ? Infinity : P.p.rail.length - 1, n: Math.round(at), said: Math.round(at), r0: mode === 'turn' ? G.state.r[P.i] : G.state.s[P.i], acc: 0, pull: 0, free: false, did: false, done: false }); G.move = D;
   };
-  const drop = () => { const D = G.drag; G.drag = null; if (!D) return null; if (D.P && D.touch) D.P.hoverT = 0; if (D.kind === 'cam' && D.touch) G.orbit.az = G.orbit.pitch = 0; if (G.move === D && G.free) D.done = true; else if (G.move === D) { D.done = true; D.n = clamp(Math.round(D.to), D.lo, D.hi); if (D.n !== (D.mode === 'turn' ? Math.round(D.P.angle / STEP) : G.state.s[D.P.i])) D.free = true; } return D; };
+  const drop = () => { const D = G.drag; G.drag = null; if (!D) return null; if (D.P && D.touch) D.P.hoverT = 0; if (D.kind === 'cam' && D.touch) G.orbit.az = G.orbit.pitch = 0; if (G.free && D.moved && D.P) G.pan.to = G.pan.x; if (G.move === D && G.free) D.done = true; else if (G.move === D) { D.done = true; D.n = clamp(Math.round(D.to), D.lo, D.hi); if (D.n !== (D.mode === 'turn' ? Math.round(D.P.angle / STEP) : G.state.s[D.P.i])) D.free = true; } return D; };
 
   c.addEventListener('pointerdown', (e) => {
     const touch = e.pointerType !== 'mouse'; if (!touch && e.button) return; const x = e.clientX; const y = e.clientY; try { c.setPointerCapture(e.pointerId); } catch { /* el puntero ya no está */ }
@@ -70,7 +73,7 @@ export function bindInput(G) {
   });
   c.addEventListener('pointermove', (e) => {
     const x = e.clientX; const y = e.clientY; const q = pts.get(e.pointerId); if (q) { q.x = x; q.y = y; }
-    if (e.pointerType === 'mouse' && !G.drag && !G.sel) { G.par.x = (x / innerWidth) * 2 - 1; G.par.y = (y / innerHeight) * 2 - 1; } else if (e.pointerType !== 'mouse') G.par.x = G.par.y = 0;
+    if (e.pointerType === 'mouse' && !G.free && !G.drag && !G.sel) { G.par.x = (x / innerWidth) * 2 - 1; G.par.y = (y / innerHeight) * 2 - 1; } else if (e.pointerType !== 'mouse') G.par.x = G.par.y = 0;
     if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) G.orbit.zoom = clamp(pinch.k / gap(), 0.55, 1.25); return; }
     const D = G.drag;
     if (!D) { if (e.pointerType === 'mouse' && G.level && !G.titleMode && !G.won) { const h = G.hitAt(x, y); const far = G.sel ? polar(G.sel, x, y)[0] / G.ringR : 9; G.pieces.forEach((o) => { o.hoverT = o === h ? 1 : 0; }); c.style.cursor = h ? 'pointer' : far > 0.45 && far < 1.4 ? 'grab' : 'default'; } return; }
