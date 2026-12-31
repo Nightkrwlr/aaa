@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "build:libre": "VITE_PROTO=libre vite build --outDir dist-libre",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test \"tests/**/*.test.js\"",
     "forge": "node tools/forge.mjs",

@@ -70,7 +70,7 @@ function pass(level, state, openGates) {
       if (p.t === 'mote') { motes.add(i); hits.push({ i, at: n * step }); continue; }
       if (p.t === 'bell') { bells.add(p.g); used.add(i); hits.push({ i, at: n * step }); continue; }
       if (p.t === 'gate' && openGates.has(p.g)) { used.add(i); hits.push({ i, at: n * step }); continue; }
-      if ((p.t === 'mirror' || p.t === 'split') && state.r[i] >= 0 && i !== state.free && reflect(b.d, state.r[i]) === b.d) continue; // de canto: la luz pasa rozando
+      if ((p.t === 'mirror' || p.t === 'split') && state.r[i] >= 0 && reflect(b.d, state.r[i]) === b.d) continue; // de canto: la luz pasa rozando
       end = i; break;
     }
     const len = n * step;
@@ -82,11 +82,11 @@ function pass(level, state, openGates) {
     switch (p.t) {
       case 'mirror':
         if (state.r[end] < 0) throw new NeedPiece(end);
-        if (end !== state.free) emit(x, y, reflect(b.d, state.r[end]), b.c, id, dist, end); break;
+        emit(x, y, reflect(b.d, state.r[end]), b.c, id, dist, end); break;
       case 'split':
         if (state.r[end] < 0) throw new NeedPiece(end);
         emit(x, y, b.d, b.c, id, dist, end);
-        if (end !== state.free) emit(x, y, reflect(b.d, state.r[end]), b.c, id, dist, end); break;
+        emit(x, y, reflect(b.d, state.r[end]), b.c, id, dist, end); break;
       case 'prism':
         emit(x, y, mod8(b.d - 1), b.c & 1, id, dist, end);
         emit(x, y, b.d, b.c & 2, id, dist, end);

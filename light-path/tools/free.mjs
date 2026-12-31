@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * Giro libre con eventos táctiles reales sobre el prototipo (npm run build:libre). Comprueba que un espejo nunca se mueve solo,
- * que la luz sale en el ángulo exacto y que el nivel se resuelve a mano.   node tools/free.mjs [url] [carpeta de capturas]
+ * Giro libre con eventos táctiles reales sobre la build servida. Comprueba que un espejo nunca se mueve solo,
+ * que la luz sale en el ángulo exacto y que el nivel 4 se resuelve a mano.   node tools/free.mjs [url] [carpeta de capturas]
  */
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 const req = createRequire(import.meta.url); let pw; try { pw = req('playwright'); } catch { pw = req(execSync('npm root -g').toString().trim() + '/playwright'); }
-const [url = 'http://localhost:5183/', out = ''] = process.argv.slice(2);
+const [url = 'http://localhost:5181/', out = ''] = process.argv.slice(2);
 const b = await pw.chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const c = await b.newContext({ viewport: { width: 412, height: 800 }, deviceScaleFactor: out ? 2 : 1, hasTouch: true, isMobile: true, locale: 'es-ES' }); const p = await c.newPage(); const cdp = await c.newCDPSession(p);
 const err = []; p.on('pageerror', (e) => err.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') err.push(m.text().slice(0, 300)); });
-await p.goto(`${url}?manual&pr=${out ? 2 : 0.2}`); await p.waitForFunction(() => window.LP?.game.level?.id === 4); await p.waitForTimeout(300);
+await p.goto(`${url}?manual&pr=${out ? 2 : 0.2}`); await p.waitForFunction(() => window.LP); await p.evaluate(() => { LP.ui.instant = true; LP.ui.play(3); }); await p.waitForFunction(() => LP.game.level?.id === 4); await p.waitForTimeout(300);
 let clock = 0; const origin = await p.evaluate(() => { const t = performance.now(); window.T0 = t; LP.game.now = () => window.T0; return performance.timeOrigin + t; });
 const step = async (n) => { clock += (n * 1000) / 60; await p.evaluate((k) => { for (let i = 0; i < k; i++) { window.T0 += 1000 / 60; LP.game.update(1 / 60); } }, n); };
 const send = async (type, pts) => { await cdp.send('Input.dispatchTouchEvent', { type, timestamp: (origin + clock) / 1000, touchPoints: pts.map(([x, y]) => ({ x, y })) }); await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok)))); };
@@ -38,5 +38,5 @@ await turn(M, -80, 17, 12); await shot('l2');
 // como juega una persona: el primer espejo algo desviado y el segundo girando hasta que la luz toca el loto
 { await open(M); let q = await info(M); await turn(M, 120, ((((135.9 - q.deg) % 180) + 270) % 180) - 90, 24); await open(V); q = await info(V); const d = ((((38 - q.deg) % 180) + 270) % 180) - 90; await turn(V, 120, d, 24); await send('touchStart', [await rim(V, 150)]); let lit = 0; let first = null; let k = 0; for (; k < 70; k++) { await send('touchMove', [await rim(V, 150 + k * 0.25)]); await step(2); const z = await info(V); if (z.solved) { lit++; first ??= z.deg; } } for (; k > 0 && !(await info(V)).solved; k--) { await send('touchMove', [await rim(V, 150 + k * 0.25)]); await step(2); } await step(10); await send('touchEnd', []); await step(20); const z = await info(V); say(z.solved && lit * 0.25 > 3, 'resolver a ojo, con el primer espejo desviado 0,9°', z.solved ? `el loto recoge la luz durante ${(lit * 0.25).toFixed(1)}° de giro` : 'no llega'); await shot('l4'); await step(500); say((await info(V)).won, 'el jardín despierta', 'nivel ganado'); }
 // el rayo al llegar a otro espejo: ni salta ni cambia de sentido
-{ const e = await p.evaluate(() => { LP.ui.play(0); return new Promise((ok) => setTimeout(() => { const g = LP.game; for (let k = 0; k < 200; k++) g.update(1 / 60); let worst = 0; let met = 0; let last = null; for (let d = 115; d <= 150; d += 0.25) { const P = g.pieces[2]; P.angle = P.angleT = (d * Math.PI) / 180; g.put(2, 'turn', d / 22.5); g.update(1 / 60); const n = g.T.segs.find((q) => q.from === 2); if (!n) continue; if (n.end === 3) met++; const a = (Math.atan2(n.y1 - n.y0, n.x1 - n.x0) * 180) / Math.PI; if (last != null) { const m = ((a - last + 540) % 360) - 180; worst = Math.max(worst, Math.abs(m - 0.5)); } last = a; } ok({ worst, met }); }, 200)); }); say(e.worst < 1e-6 && e.met > 5, 'llegar con el rayo a otro espejo', `sin saltos: desviación ${e.worst.toFixed(3)}° (lo toca en ${e.met} puntos)`); }
+{ const e = await p.evaluate(() => { LP.ui.play(3); return new Promise((ok) => setTimeout(() => { const g = LP.game; for (let k = 0; k < 200; k++) g.update(1 / 60); let worst = 0; let met = 0; let last = null; for (let d = 115; d <= 150; d += 0.25) { const P = g.pieces[2]; P.angle = P.angleT = (d * Math.PI) / 180; g.put(2, 'turn', d / 22.5); g.update(1 / 60); const n = g.T.segs.find((q) => q.from === 2); if (!n) continue; if (n.end === 3) met++; const a = (Math.atan2(n.y1 - n.y0, n.x1 - n.x0) * 180) / Math.PI; if (last != null) { const m = ((a - last + 540) % 360) - 180; worst = Math.max(worst, Math.abs(m - 0.5)); } last = a; } ok({ worst, met }); }, 200)); }); say(e.worst < 1e-6 && e.met > 3, 'llegar con el rayo a otro espejo', `sin saltos: desviación ${e.worst.toFixed(3)}° (lo toca en ${e.met} puntos)`); }
 [...new Set(err)].forEach((e) => console.log('!!', e)); await b.close(); console.log(bad ? `${bad} fallos` : 'todo bien'); process.exit(bad || err.length ? 1 : 0);

@@ -10,12 +10,12 @@ import { Beams, Petals } from './gfx/beams.js';
 import { Post } from './gfx/post.js';
 import { bindInput } from './input.js';
 import { Ring, RING_Y } from './gfx/ring.js';
-import { traceFree } from './core/free.js';
-import { DX, DY, trace, initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
+import { traceFree, poses } from './core/free.js';
+import { initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
 
 const RAIL_C = new THREE.Color(1, 0.72, 0.36);
-const FAST = 28; const NEAR = 0.16; // giro libre: casillas por segundo mientras se barre con un espejo · error (en pasos) que las pistas dan por bueno
-const SPEED = 9; const STEP = Math.PI / 8; const SWING = 0.2; // casillas por segundo · paso de giro · duración del giro
+const FAST = 28; const NEAR = 0.16; // casillas por segundo mientras se barre con un espejo · error (en pasos) que las pistas dan por bueno
+const SPEED = 9; const STEP = Math.PI / 8; // casillas por segundo · unidad de giro (22,5°)
 const { lerp, clamp, damp } = THREE.MathUtils;
 
 /** diorama de la portada: ya resuelto, para que la luz se vea nada más entrar */
@@ -24,7 +24,7 @@ export const TITLE = { id: 0, world: 0, w: 9, h: 5, seed: 7, title: true, pieces
 
 export class Game {
   constructor(canvas, audio, opts) {
-    this.canvas = canvas; this.audio = audio; this.on = {}; this.time = 0; this.free = !!opts.free; // giro libre: cada espejo se queda donde se suelta
+    this.canvas = canvas; this.audio = audio; this.on = {}; this.time = 0;
     const coarse = matchMedia('(pointer: coarse)').matches; const weak = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
     const high = opts.quality === 1 || (opts.quality !== 2 && !weak);
     this.quality = { high, msaa: opts.quality === 2 ? 0 : high ? 4 : 2, refl: high ? 768 : 384, shadow: high ? 2048 : 1024 };
@@ -35,7 +35,7 @@ export class Game {
     this.sky = new Sky(r); this.scene.add(this.sky.mesh); this.water = new Water(this.quality.refl); this.scene.add(this.water.mesh);
     this.key = new THREE.DirectionalLight(0xffffff, 2); this.key.castShadow = true; this.key.shadow.mapSize.setScalar(this.quality.shadow); this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.025; this.key.shadow.radius = 2.4; this.scene.add(this.key, this.key.target);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); this.scene.add(this.hemi);
-    this.beams = new Beams(r, this.scene, this.quality); this.petals = new Petals(this.scene, []); this.post = new Post(r, this.quality); this.ring = new Ring(this.scene, this.free); this.sel = null; this.move = null; this.pan = { x: 0, to: 0 }; this.focus = 0; this.hand = null;
+    this.beams = new Beams(r, this.scene, this.quality); this.petals = new Petals(this.scene, []); this.post = new Post(r, this.quality); this.ring = new Ring(this.scene); this.sel = null; this.move = null; this.pan = { x: 0, to: 0 }; this.focus = 0; this.hand = null;
     this.pieces = []; this.rails = []; this.entries = new Map(); this.dying = []; this.dawn = 0; this.dawnT = 0; this.bakeAt = 0; this.fade = 1; this.fadeT = 1;
     this.cam = { az: 0, pitch: 0.9, dist: 14, tx: 0, ty: 0.2, tz: 0 }; this.camT = { ...this.cam }; this.orbit = { az: 0, pitch: 0, zoom: 1 }; this.par = { x: 0, y: 0 };
     this.ghost = this.makeGhost(); bindInput(this); this.resize(); addEventListener('resize', () => this.resize());
@@ -83,36 +83,30 @@ export class Game {
 
   // ── luz ───────────────────────────────────────────────
   recompute() {
-    const T = this.T = this.free ? traceFree(this.level, this.pieces.map((P) => ({ x: P.group.position.x + this.cx, y: P.group.position.z + this.cy, a: P.angle }))) : trace(this.level, this.state); const now = Math.max(this.time, this.lightAt ?? 0); const next = new Map(); const list = []; const pcs = this.level.pieces;
+    const T = this.T = traceFree(this.level, this.pieces.map((P) => ({ x: P.group.position.x + this.cx, y: P.group.position.z + this.cy, a: P.angle }))); const now = Math.max(this.time, this.lightAt ?? 0); const next = new Map(); const list = []; const pcs = this.level.pieces;
     for (const g of T.segs) {
-      const key = g.key ?? `${g.from}|${g.x0},${g.y0}|${g.d}|${g.c}`; let e = this.entries.get(key); const par = list[g.parent];
-      if (e && this.free) { // el tramo se mueve con el espejo: si estaba completo lo sigue estando, salvo que se abra un hueco grande por delante
+      let e = this.entries.get(g.key); const par = list[g.parent];
+      if (e) { // el tramo se mueve con el espejo: si estaba completo lo sigue estando, salvo que se abra un hueco grande por delante
         const old = e.g; const f = this.front(e, now); if (f >= old.len - 1e-3) { if (g.len - old.len < 0.7 || g.end === old.end) e.t0 = Math.min(e.t0, now - g.len / e.v); else { e.v = FAST; e.t0 = now - f / e.v; } e.wait = null; }
         if (g.end !== old.end) e.fired.delete('end'); for (const h of old.hits) if (!g.hits.some((k) => k.i === h.i)) e.fired.delete(h.i); e.at = f; e.g = g; e.kept = true;
-      } else if (e) { // tramo que ya existía: conserva su avance y, si ahora llega más lejos, sigue creciendo desde donde estaba
-        const f = this.front(e, now); if (g.len > e.g.len && f >= e.g.len - 1e-3) { e.t0 = now - f / e.v; e.wait = null; } if (g.end !== e.g.end) e.fired.delete('end'); e.at = f; e.g = g; e.kept = true;
-      } else e = { key, g, t0: 0, fired: new Set(), depth: par ? par.depth + 1 : 0, v: this.free && this.move ? FAST : SPEED, show: 0, at: 0, kept: false };
-      list[g.id] = e; next.set(key, e);
+      } else e = { key: g.key, g, t0: 0, fired: new Set(), depth: par ? par.depth + 1 : 0, v: this.move ? FAST : SPEED, show: 0, at: 0, kept: false };
+      list[g.id] = e; next.set(g.key, e);
     }
     // tiempos de llegada; varias pasadas porque una estela espera a que suene su carillón, que puede estar en otro tramo
     for (let n = 0; n < 3; n++) for (const e of list) {
       const par = list[e.g.parent];
       if (!e.kept) {
-        const pe = par ? this.arrive(par, par.g.len) : now; e.t0 = Math.max(now, pe); const S = this.swing;
-        if (S && par && S.i === e.g.from && e.g.d !== par.g.d && pe <= S.end) { e.show = S.end; e.t0 = S.end - e.g.len / e.v; } // el barrido del giro ya ocupa ese espacio: aparece entero
+        const pe = par ? this.arrive(par, par.g.len) : now; e.t0 = Math.max(now, pe);
       }
       const gate = e.g.hits.find((h) => pcs[h.i].t === 'gate'); if (!gate || e.at >= gate.at) continue;
       let tb = Infinity; for (const o of list) for (const q of o.g.hits) if (pcs[q.i].t === 'bell' && pcs[q.i].g === pcs[gate.i].g) tb = Math.min(tb, this.arrive(o, q.at));
       e.wait = { at: gate.at - 0.32, until: Math.max(tb + 0.55, e.t0 + (gate.at - 0.32) / e.v) };
     }
-    for (const [k, e] of this.entries) if (!next.has(k)) { e.die = this.time; e.fast = this.free ? !!this.move : this.swing && this.swing.i === e.g.from; this.dying.push(e); }
+    for (const [k, e] of this.entries) if (!next.has(k)) { e.die = this.time; e.fast = !!this.move; this.dying.push(e); }
     list.forEach((e) => { e.kept = false; }); this.entries = next; this.solvedAt = 0;
   }
   arrive(e, d) { const t = e.t0 + d / e.v; return e.wait && d > e.wait.at ? Math.max(t, e.wait.until + (d - e.wait.at) / e.v) : t; }
   front(e, now) { let d = (now - e.t0) * e.v; if (e.wait && d > e.wait.at) d = Math.min(d, Math.max(e.wait.at, e.wait.at + (now - e.wait.until) * e.v)); return clamp(d, 0, e.g.len); }
-
-  /** longitud libre de un rayo a cualquier ángulo (solo mientras el espejo gira) */
-  cast(x, z, a, skip) { let best = 11; const dx = Math.cos(a); const dz = Math.sin(a); for (const P of this.pieces) { if (P === skip || P.p.t === 'mote' || P.p.t === 'bell' || (P.p.t === 'gate' && P.open > 0.5)) continue; const ex = P.group.position.x - x; const ez = P.group.position.z - z; const t = ex * dx + ez * dz; if (t < 0.3) continue; const d2 = ex * ex + ez * ez - t * t; const R = 0.3; if (d2 < R * R) best = Math.min(best, t - Math.sqrt(R * R - d2) * 0.8); } return best; }
 
   drawBeams(dt) {
     const now = this.time; const B = this.beams; const { cx, cy } = this; B.begin(); const lit = new Map(); const hitNow = [];
@@ -122,11 +116,9 @@ export class Game {
       if (now < e.show || now < e.t0) { done = false; continue; }
       const f = this.front(e, now); draw(e, 1, f); if (f < e.g.len - 1e-3) done = false;
       for (const h of e.g.hits) if (f >= h.at) { lit.set(h.i, (lit.get(h.i) ?? 0) | e.g.c); if (!e.fired.has(h.i)) { e.fired.add(h.i); hitNow.push([h.i, e]); } }
-      if (e.g.end >= 0 && f >= e.g.len - 1e-3) { if (this.free) this.pieces[e.g.end].at = [e.g.x1 - cx, e.g.y1 - cy]; lit.set(e.g.end, (lit.get(e.g.end) ?? 0) | e.g.c); if (!e.fired.has('end')) { e.fired.add('end'); hitNow.push([e.g.end, e]); } }
+      if (e.g.end >= 0 && f >= e.g.len - 1e-3) { this.pieces[e.g.end].at = [e.g.x1 - cx, e.g.y1 - cy]; lit.set(e.g.end, (lit.get(e.g.end) ?? 0) | e.g.c); if (!e.fired.has('end')) { e.fired.add('end'); hitNow.push([e.g.end, e]); } }
     }
     this.dying = this.dying.filter((e) => { const k = 1 - (now - e.die) / (e.fast ? 0.05 : 0.22); if (k <= 0 || e.die < e.t0) return false; draw(e, k * k, this.front(e, e.die)); return true; });
-    // barrido continuo durante el giro
-    const S = this.swing ?? (this.state.free != null ? { i: this.state.free, end: Infinity } : null); if (S) { const P = this.pieces[S.i]; if (now >= S.end) this.swing = null; else for (const e of this.entries.values()) if (e.g.end === S.i || e.g.hits.some((h) => h.i === S.i)) { if (this.front(e, now) < e.g.len - 1e-3) continue; const a = 2 * P.angle - (e.g.d * Math.PI) / 4; const x = P.group.position.x; const z = P.group.position.z; const L = this.cast(x, z, a, P); B.seg(x, z, x + Math.cos(a) * L, z + Math.sin(a) * L, lightColor(e.g.c), 0.85, e.g.start + e.g.len, L >= 11); } }
     // estado de las piezas
     this.pieces.forEach((P, i) => {
       const t = P.p.t; const m = lit.get(i) ?? 0; const [hx, hz] = t !== 'goal' && P.at ? P.at : [P.group.position.x, P.group.position.z]; // donde da la luz
@@ -141,39 +133,30 @@ export class Game {
     const motes = this.pieces.filter((P) => P.p.t === 'mote' && P.target).length; if (motes !== this.motes) { this.motes = motes; this.on.motes?.(motes); }
     if (!this.titleMode && T.solved && done && nLit === n && !this.won && !this.drag && !this.move) { if (!this.solvedAt) this.solvedAt = now; if (now - this.solvedAt > 0.55) this.win(); } else if (!T.solved) this.solvedAt = 0;
   }
-  chime(P, type, depth) { if (this.titleMode || this.time < 0.5) return; if (this.free) { if (this.time - (P.rang ?? -9) < 0.4) return; P.rang = this.time; } this.audio.hit(type, depth, clamp(P.group.position.x / 6, -0.7, 0.7)); if (type === 'goal') navigator.vibrate?.(18); }
+  chime(P, type, depth) { if (this.titleMode || this.time < 0.5) return; if (this.time - (P.rang ?? -9) < 0.4) return; P.rang = this.time; this.audio.hit(type, depth, clamp(P.group.position.x / 6, -0.7, 0.7)); if (type === 'goal') navigator.vibrate?.(18); }
 
   // ── acciones ──────────────────────────────────────────
   push() { this.history.push(cloneState(this.state)); if (this.history.length > 200) this.history.shift(); this.on.move?.(this.history.length); }
-  /** orientación r de una pieza; libre = entre dos posiciones: el rayo barre con el espejo en lugar de encajar */
-  orient(i, r, free) { this.state.r[i] = r; this.state.free = free ? i : undefined; this.swing = free ? null : { i, end: this.time }; this.touched(i); this.recompute(); this.shadowDirty = 3; }
-  /** casilla s del raíl; en el aire = entre dos casillas: la luz pasa de largo */
-  carry(i, s, air) { this.state.s[i] = s; this.state.gone = air ? i : undefined; this.swing = null; this.touched(i); this.recompute(); this.shadowDirty = 3; }
-  /** giro libre: orientación (en pasos, con decimales) o punto del raíl, tal cual */
+  /** orientación (en pasos, con decimales) o punto del raíl, tal cual */
   put(i, mode, v) { if (mode === 'turn') this.state.r[i] = ((v % 8) + 8) % 8; else this.state.s[i] = v; this.touched(i); }
   /** cuánto le falta a la pieza i para estar como en la solución, en pasos */
   error(i) { const L = this.level; const d = Math.abs(this.state.r[i] - L.sol.r[i]) % 8; return Math.max(Math.min(d, 8 - d), Math.abs(this.state.s[i] - L.sol.s[i])); }
   /** olvida el último apunte del historial (el gesto terminó donde empezó) */
   forget() { this.history.pop(); this.on.move?.(this.history.length); }
-  /** dirección con la que llega la luz a una pieza (0..7) o null si está a oscuras */
-  incoming(i) {
-    if (this.free) return this.T.segs.find((g) => g.end === i || g.hits.some((h) => h.i === i))?.a ?? null;
-    const [x, y] = cellOf(this.level, this.state, i);
-    for (const g of this.T.segs) { if (g.from === i) continue; const n = Math.max(Math.abs(g.x1 - g.x0), Math.abs(g.y1 - g.y0)); for (let k = 1; k <= n; k++) if (g.x0 + DX[g.d] * k === x && g.y0 + DY[g.d] * k === y) return g.d; }
-    return null;
-  }
+  /** ¿le llega luz a esta pieza? */
+  reached(i) { return this.T.segs.some((g) => g.end === i || g.hits.some((h) => h.i === i)); }
   /** elige la pieza cuyo aro se muestra; si no cabe junto al borde de la pantalla, la cámara se aparta lo justo */
   select(P) {
     this.sel = P; if (!P) { this.pan.to = 0; return; } const v = (this.pv ??= new THREE.Vector3()).copy(P.group.position).setY(RING_Y).project(this.camera); const x = (v.x * 0.5 + 0.5) * innerWidth + this.pan.x * this.unit; const m = this.ringR * this.unit * 1.14 + 8; const over = Math.max(0, m - x) - Math.max(0, x + m - innerWidth); this.pan.to = clamp(-over / this.unit, -1.4, 1.4);
   }
   updateRing(dt) {
     if (this.won || this.titleMode) this.sel = null; const D = this.drag; const M = this.move; const P = M?.mode === 'slide' ? null : this.sel; this.unit = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.cam.dist); this.ringR = Math.max(1.1, 84 / this.unit);
-    this.ring.update(dt, this.time, P, this.ringR, D?.grip ?? null, this.free || !(M && M.free), P && this.incoming(P.i) != null ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.8, 0.88, 1))); this.focus += ((M && !M.done ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
-    // casillas libres de los raíles
-    if (!this.won) for (const Q of this.pieces) if (Q.p.rail) Q.p.rail.forEach(([x, y], k) => { if (this.free ? (k === 0 || k === Q.p.rail.length - 1) && Math.abs(k - this.state.s[Q.i]) > 0.6 : k !== this.state.s[Q.i]) this.beams.glow(x - this.cx, 0.1, y - this.cy, 0.3, RAIL_C, 0.55 + 0.25 * Math.sin(this.time * 2.4 - k * 0.9)); });
+    this.ring.update(dt, this.time, P, this.ringR, D?.grip ?? null, P && this.reached(P.i) ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.8, 0.88, 1))); this.focus += ((M && !M.done ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
+    // extremos libres de los raíles
+    if (!this.won) for (const Q of this.pieces) if (Q.p.rail) Q.p.rail.forEach(([x, y], k) => { if ((k === 0 || k === Q.p.rail.length - 1) && Math.abs(k - this.state.s[Q.i]) > 0.6) this.beams.glow(x - this.cx, 0.1, y - this.cy, 0.3, RAIL_C, 0.55 + 0.25 * Math.sin(this.time * 2.4 - k * 0.9)); });
   }
-  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } this.hand = null; if (this.hinted === i && this.error(i) <= (this.free ? Math.min(NEAR, this.hintErr / 3) : 0)) this.clearHint(); }
-  restore(st) { this.endMove(); this.swing = null; this.pieces.forEach((P, i) => { const d = st.r[i] - this.state.r[i]; const k = ((d % 8) + 12) % 8 - 4; P.angleT += k * STEP; }); this.state = cloneState(st); this.clearHint(); this.recompute(); this.audio.slide(); this.on.move?.(this.history.length); }
+  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } this.hand = null; if (this.hinted === i && this.error(i) <= Math.min(NEAR, this.hintErr / 3)) this.clearHint(); }
+  restore(st) { this.endMove(); this.pieces.forEach((P, i) => { const d = st.r[i] - this.state.r[i]; const k = ((d % 8) + 12) % 8 - 4; P.angleT += k * STEP; }); this.state = cloneState(st); this.clearHint(); this.recompute(); this.audio.slide(); this.on.move?.(this.history.length); }
   undo() { this.endMove(); if (!this.won && this.history.length) this.restore(this.history.pop()); }
   restart() { if (this.won) { this.load(this.level); return; } if (this.history.length) { this.history = []; this.restore(initialState(this.level)); } }
   makeGhost() { const g = geos(); const G = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.05, 0.42), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }); const a = new THREE.Mesh(g.ring, m); const b = new THREE.Mesh(g.halo, haloMat()); const c = new THREE.Mesh(g.disc, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.65, 0.25), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })); c.position.y = BEAM_Y; a.scale.setScalar(1.0); G.add(a, b, c); G.visible = false; G.renderOrder = 30; this.scene.add(G); this.ghostM = [m, b.material, c.material]; return G; }
@@ -182,15 +165,15 @@ export class Game {
     const i = this.nextStep(); if (i < 0) return; const L = this.level; const [x, y] = cellOf(L, L.sol, i); this.hinted = i; this.hintErr = this.error(i); this.ghost.position.set(x - this.cx, 0, y - this.cy); this.ghost.rotation.y = -L.sol.r[i] * STEP; this.ghost.visible = true; this.teach(i); this.audio.ui(2);
   }
   nextStep() {
-    if (this.won || this.titleMode) return -1; const L = this.level; const order = []; (this.good ??= new Map()).has(L.id) || this.good.set(L.id, trace(L, L.sol)); this.good.get(L.id).segs.forEach((g) => { if (g.end >= 0 && !order.includes(g.end)) order.push(g.end); });
-    const can = order.filter((i) => isTurnable(L.pieces[i]) || L.pieces[i].rail); const far = can.find((i) => this.error(i) > (this.free ? NEAR : 0)); if (far != null) return far;
-    // giro libre: todo está casi en su sitio y aun así no llega la luz; la pieza más desviada
-    const w = this.free && !this.T.solved ? can.sort((a, b) => this.error(b) - this.error(a))[0] : null; return w != null && this.error(w) > 0.01 ? w : -1;
+    if (this.won || this.titleMode) return -1; const L = this.level; const order = []; (this.good ??= new Map()).has(L.id) || this.good.set(L.id, traceFree(L, poses(L, L.sol))); this.good.get(L.id).segs.forEach((g) => { if (g.end >= 0 && !order.includes(g.end)) order.push(g.end); });
+    const can = order.filter((i) => isTurnable(L.pieces[i]) || L.pieces[i].rail); const far = can.find((i) => this.error(i) > NEAR); if (far != null) return far;
+    // todo está casi en su sitio y aun así no llega la luz; la pieza más desviada
+    const w = !this.T.solved ? can.sort((a, b) => this.error(b) - this.error(a))[0] : null; return w != null && this.error(w) > 0.01 ? w : -1;
   }
   /** gesto que enseña la mano animada: arrastrar por el raíl hasta su casilla, o abrir el aro y girarlo hasta su posición */
   teach(i) {
     const L = this.level; this.pieces.forEach((P) => { P.guide = P.i === i; }); this.guide = true; const at = ([x, y]) => [x - this.cx, y - this.cy]; const from = at(cellOf(L, this.state, i));
-    if (Math.abs(this.state.s[i] - L.sol.s[i]) > (this.free ? 0.3 : 0)) { this.hand = { i, a: from, b: at(cellOf(L, L.sol, i)), t: this.time }; return; } this.hand = { i, a: from, turn: (((L.sol.r[i] - this.state.r[i] + 12) % 8) - 4) * STEP, t: this.time };
+    if (Math.abs(this.state.s[i] - L.sol.s[i]) > 0.3) { this.hand = { i, a: from, b: at(cellOf(L, L.sol, i)), t: this.time }; return; } this.hand = { i, a: from, turn: (((L.sol.r[i] - this.state.r[i] + 12) % 8) - 4) * STEP, t: this.time };
   }
   clearHint() { this.hinted = -1; this.ghost.visible = false; this.hand = null; }
   win() {
@@ -215,8 +198,8 @@ export class Game {
     // piezas
     this.stepMove(dt);
     this.pieces.forEach((P, i) => { const d = P.angleT - P.angle; P.angle += d * (1 - Math.exp(-dt * 16)); if (P.live) this.shadowDirty = Math.max(this.shadowDirty, 1); if (Math.abs(d) < 0.002) P.angle = P.angleT; else this.shadowDirty = 2; const [x, y] = cellOf(this.level, this.state, i); if (P.p.rail) { const px = x - this.cx + (P.sx || 0); const pz = y - this.cy + (P.sz || 0); const g = P.group.position; const m = P.live ? 1 : 1 - Math.exp(-dt * 14); if (Math.abs(px - g.x) + Math.abs(pz - g.z) > 0.002) { g.x += (px - g.x) * m; g.z += (pz - g.z) * m; this.shadowDirty = 2; } } P.update(dt, t); });
-    // giro libre: la luz sigue a cada pieza en todo momento, también al deshacer
-    if (this.free) { let moved = false; for (const P of this.pieces) { const g = P.group.position; if (P.angle !== P.la || g.x !== P.lx || g.z !== P.lz) { P.la = P.angle; P.lx = g.x; P.lz = g.z; moved = true; } } if (moved) this.recompute(); }
+    // la luz sigue a cada pieza en todo momento, también al deshacer
+    let moved = false; for (const P of this.pieces) { const g = P.group.position; if (P.angle !== P.la || g.x !== P.lx || g.z !== P.lz) { P.la = P.angle; P.lx = g.x; P.lz = g.z; moved = true; } } if (moved) this.recompute();
     if (this.ghost.visible) { const q = 0.5 + 0.5 * Math.sin(t * 3.2); this.ghostM[0].opacity = 0.3 + 0.4 * q; this.ghostM[1].uniforms.uA.value = 0.5 + 0.5 * q; this.ghostM[2].opacity = 0.08 + 0.16 * q; }
     // amanecer
     if (this.wakeR != null) { this.wakeR += dt * (1.1 + this.wakeR * 0.42); U.uWake.value.z = Math.min(this.wakeR, 60); this.petals.set(clamp((this.wakeR - 2) / 9, 0, 1) * 0.9); }
