@@ -19,6 +19,7 @@ npx vite preview --port 5181      # sirve dist/ para las herramientas siguientes
 node tools/play.mjs 1 15          # partida completa con ratón real (añade la URL y «t» para pantalla de móvil)
 node tools/touch.mjs              # gestos táctiles: suavidad del aro, dedo apoyado, pellizco y cámara
 node tools/free.mjs               # nada se mueve sin el dedo: soltar, frenar, llegar a otro espejo o al loto
+node tools/hint.mjs               # resuelve los 15 niveles solo con la bombilla, siguiendo la marca con el dedo
 node tools/forge.mjs prism2 40    # busca niveles nuevos; «prism2~12» varía el 12 y «rocas:12» solo recoloca sus rocas
 node tools/audio-check.mjs        # niveles de la música y los efectos
 node tools/icons.mjs              # regenera los iconos desde public/icon.svg

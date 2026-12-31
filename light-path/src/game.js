@@ -14,7 +14,7 @@ import { traceFree, poses } from './core/free.js';
 import { initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
 
 const RAIL_C = new THREE.Color(1, 0.72, 0.36);
-const FAST = 28; const NEAR = 0.16; // casillas por segundo mientras se barre con un espejo · error (en pasos) que las pistas dan por bueno
+const FAST = 28; const NEAR = 0.08; const NEAR_RAIL = 0.15; // casillas por segundo mientras se barre con un espejo · error de giro (en pasos: 1,8°) y de raíl (en casillas) que las pistas dan por bueno
 const SPEED = 9; const STEP = Math.PI / 8; // casillas por segundo · unidad de giro (22,5°)
 const { lerp, clamp, damp } = THREE.MathUtils;
 
@@ -140,7 +140,10 @@ export class Game {
   /** orientación (en pasos, con decimales) o punto del raíl, tal cual */
   put(i, mode, v) { if (mode === 'turn') this.state.r[i] = ((v % 8) + 8) % 8; else this.state.s[i] = v; this.touched(i); }
   /** cuánto le falta a la pieza i para estar como en la solución, en pasos */
-  error(i) { const L = this.level; const d = Math.abs(this.state.r[i] - L.sol.r[i]) % 8; return Math.max(Math.min(d, 8 - d), Math.abs(this.state.s[i] - L.sol.s[i])); }
+  error(i) { return Math.max(Math.abs(this.toTurn(i)), this.toSlide(i)); }
+  /** giro que falta, con signo y por el lado corto (un espejo es igual por las dos caras) */
+  toTurn(i) { return ((((this.level.sol.r[i] - this.state.r[i]) % 8) + 12) % 8) - 4; }
+  toSlide(i) { return this.level.pieces[i].rail ? Math.abs(this.state.s[i] - this.level.sol.s[i]) : 0; }
   /** olvida el último apunte del historial (el gesto terminó donde empezó) */
   forget() { this.history.pop(); this.on.move?.(this.history.length); }
   /** ¿le llega luz a esta pieza? */
@@ -150,30 +153,40 @@ export class Game {
     this.sel = P; if (!P) { this.pan.to = 0; return; } const v = (this.pv ??= new THREE.Vector3()).copy(P.group.position).setY(RING_Y).project(this.camera); const x = (v.x * 0.5 + 0.5) * innerWidth + this.pan.x * this.unit; const m = this.ringR * this.unit * 1.14 + 8; const over = Math.max(0, m - x) - Math.max(0, x + m - innerWidth); this.pan.to = clamp(-over / this.unit, -1.4, 1.4);
   }
   updateRing(dt) {
-    if (this.won || this.titleMode) this.sel = null; const D = this.drag; const M = this.move; const P = M?.mode === 'slide' ? null : this.sel; this.unit = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.cam.dist); this.ringR = Math.max(1.1, 84 / this.unit);
-    this.ring.update(dt, this.time, P, this.ringR, D?.grip ?? null, P && this.reached(P.i) ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.8, 0.88, 1))); this.focus += ((M && !M.done ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
+    if (this.won || this.titleMode) this.sel = null; this.followHint(); const D = this.drag; const M = this.move; const P = M?.mode === 'slide' ? null : this.sel; this.unit = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.cam.dist); this.ringR = Math.max(1.1, 84 / this.unit);
+    this.ring.update(dt, this.time, P, this.ringR, D?.grip ?? null, P && this.reached(P.i) ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.8, 0.88, 1)), P && P.i === this.hinted && this.hintStep() !== 'slide' ? this.toTurn(P.i) * STEP : null, this.hintOk); this.focus += ((M && !M.done ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
     // extremos libres de los raíles
     if (!this.won) for (const Q of this.pieces) if (Q.p.rail) Q.p.rail.forEach(([x, y], k) => { if ((k === 0 || k === Q.p.rail.length - 1) && Math.abs(k - this.state.s[Q.i]) > 0.6) this.beams.glow(x - this.cx, 0.1, y - this.cy, 0.3, RAIL_C, 0.55 + 0.25 * Math.sin(this.time * 2.4 - k * 0.9)); });
   }
-  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } this.hand = null; if (this.hinted === i && this.error(i) <= Math.min(NEAR, this.hintErr / 3)) this.clearHint(); }
+  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } this.hand = null; }
   restore(st) { this.endMove(); this.pieces.forEach((P, i) => { const d = st.r[i] - this.state.r[i]; const k = ((d % 8) + 12) % 8 - 4; P.angleT += k * STEP; }); this.state = cloneState(st); this.clearHint(); this.recompute(); this.audio.slide(); this.on.move?.(this.history.length); }
   undo() { this.endMove(); if (!this.won && this.history.length) this.restore(this.history.pop()); }
   restart() { if (this.won) { this.load(this.level); return; } if (this.history.length) { this.history = []; this.restore(initialState(this.level)); } }
   makeGhost() { const g = geos(); const G = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.05, 0.42), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }); const a = new THREE.Mesh(g.ring, m); const b = new THREE.Mesh(g.halo, haloMat()); const c = new THREE.Mesh(g.disc, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.65, 0.25), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })); c.position.y = BEAM_Y; a.scale.setScalar(1.0); G.add(a, b, c); G.visible = false; G.renderOrder = 30; this.scene.add(G); this.ghostM = [m, b.material, c.material]; return G; }
-  /** señala la siguiente pieza por colocar siguiendo el camino de la luz y muestra su silueta */
+  /** señala la siguiente pieza por colocar siguiendo el camino de la luz: abre su aro con una marca en su sitio o, si va por un raíl, enseña antes hasta dónde llevarla */
   hint() {
-    const i = this.nextStep(); if (i < 0) return; const L = this.level; const [x, y] = cellOf(L, L.sol, i); this.hinted = i; this.hintErr = this.error(i); this.ghost.position.set(x - this.cx, 0, y - this.cy); this.ghost.rotation.y = -L.sol.r[i] * STEP; this.ghost.visible = true; this.teach(i); this.audio.ui(2);
+    const i = this.nextStep(); if (i < 0) return; const L = this.level; const [x, y] = cellOf(L, L.sol, i); this.hinted = i; this.hintOk = false; this.hintTol = [Math.min(NEAR, Math.abs(this.toTurn(i)) / 2 || NEAR), Math.min(NEAR_RAIL, this.toSlide(i) / 2 || NEAR_RAIL)]; this.ghost.position.set(x - this.cx, 0, y - this.cy); this.ghost.rotation.y = -L.sol.r[i] * STEP; this.hintWas = null; this.audio.ui(2);
+  }
+  /** qué falta para cumplir la pista: 'slide', 'turn', 'ok' o null. No mueve nada: solo enciende la marca */
+  hintStep() {
+    const i = this.hinted; if (i < 0 || this.won) return null; if (this.toSlide(i) > this.hintTol[1]) return 'slide'; return Math.abs(this.toTurn(i)) > this.hintTol[0] ? 'turn' : 'ok';
+  }
+  followHint() {
+    const h = this.hintStep(); this.ghost.visible = h === 'slide'; if (!h) return; const ok = h === 'ok'; if (ok && !this.hintOk) { this.audio.ui(1); navigator.vibrate?.(12); } this.hintOk = ok;
+    if (h === 'slide') this.beams.glow(this.ghost.position.x, 0.25, this.ghost.position.z, 1.5 + 0.35 * Math.sin(this.time * 5), RAIL_C, 0.9, 1);
+    if (this.drag || this.move) return; if (ok) { this.clearHint(); return; } const P = this.pieces[this.hinted]; // en el raíl el aro estorba: se abre al llegar
+    if (h !== this.hintWas || (!this.hand && (h === 'slide' ? this.sel === P : !this.sel))) { this.select(h === 'turn' ? P : null); this.teach(P.i); } this.hintWas = h;
   }
   nextStep() {
     if (this.won || this.titleMode) return -1; const L = this.level; const order = []; (this.good ??= new Map()).has(L.id) || this.good.set(L.id, traceFree(L, poses(L, L.sol))); this.good.get(L.id).segs.forEach((g) => { if (g.end >= 0 && !order.includes(g.end)) order.push(g.end); });
-    const can = order.filter((i) => isTurnable(L.pieces[i]) || L.pieces[i].rail); const far = can.find((i) => this.error(i) > NEAR); if (far != null) return far;
+    const can = order.filter((i) => isTurnable(L.pieces[i]) || L.pieces[i].rail); const far = can.find((i) => Math.abs(this.toTurn(i)) > NEAR || this.toSlide(i) > NEAR_RAIL); if (far != null) return far;
     // todo está casi en su sitio y aun así no llega la luz; la pieza más desviada
     const w = !this.T.solved ? can.sort((a, b) => this.error(b) - this.error(a))[0] : null; return w != null && this.error(w) > 0.01 ? w : -1;
   }
   /** gesto que enseña la mano animada: arrastrar por el raíl hasta su casilla, o abrir el aro y girarlo hasta su posición */
   teach(i) {
     const L = this.level; this.pieces.forEach((P) => { P.guide = P.i === i; }); this.guide = true; const at = ([x, y]) => [x - this.cx, y - this.cy]; const from = at(cellOf(L, this.state, i));
-    if (Math.abs(this.state.s[i] - L.sol.s[i]) > 0.3) { this.hand = { i, a: from, b: at(cellOf(L, L.sol, i)), t: this.time }; return; } this.hand = { i, a: from, turn: (((L.sol.r[i] - this.state.r[i] + 12) % 8) - 4) * STEP, t: this.time };
+    if (Math.abs(this.state.s[i] - L.sol.s[i]) > 0.3) { this.hand = { i, a: from, b: at(cellOf(L, L.sol, i)), t: this.time }; return; } this.hand = { i, a: from, from: this.state.r[i] * STEP + Math.PI, turn: this.toTurn(i) * STEP, t: this.time };
   }
   clearHint() { this.hinted = -1; this.ghost.visible = false; this.hand = null; }
   win() {
