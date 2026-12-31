@@ -1,7 +1,6 @@
 /** Interfaz en DOM sobre el lienzo: portada, constelación de niveles, marcador, ajustes y final de nivel. */
 import * as THREE from 'three';
 import { T } from './i18n.js';
-import { isTurnable } from '../core/optics.js';
 const I = (d, x = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${x}>${d}</svg>`;
 const IC = {
   back: I('<path d="M15 5l-7 7 7 7"/>'), hint: I('<path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.2 1.1 2.2h5c0-1 .4-1.600 1.100-2.200A6 6 0 0 0 12 3z"/>'), undo: I('<path d="M8 5L4 9l4 4"/><path d="M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>'), restart: I('<path d="M19 12a7 7 0 1 1-2.200-5.100"/><path d="M19.500 3.500v4h-4"/>'), gear: I('<circle cx="12" cy="12" r="3.200"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>'), web: I('<path d="M8 5.500v13l10.500-6.500z"/>'), droid: I('<path d="M5 17v-3.500a7 7 0 0 1 14 0V17zM8 7.500L6.500 5M16 7.500L17.500 5"/><path d="M9.500 13.500h.01M14.500 13.500h.01" stroke-width="2.200"/>'), next: I('<path d="M5 12h13M13 6.500l5.500 5.500-5.500 5.500"/>'), stars: I('<circle cx="6" cy="17" r="1.600"/><circle cx="11" cy="8" r="1.600"/><circle cx="18" cy="13" r="1.600"/><path d="M6.900 15.600l3.300-6.200M12.400 9l4.200 3.100"/>'), phones: I('<path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3.500" y="14" width="4" height="6" rx="1.500"/><rect x="16.500" y="14" width="4" height="6" rx="1.500"/>'), lock: I('<rect x="6" y="11" width="12" height="8" rx="2"/><path d="M9 11V8.500a3 3 0 0 1 6 0V11"/>'),
@@ -20,7 +19,7 @@ export class UI {
     root.addEventListener('input', (e) => { const k = e.target.dataset.vol; if (!k) return; this.audio.start(); this.store.data[k] = Number(e.target.value) / 100; this.audio.setVolume(k, this.store.data[k]); e.target.style.setProperty('--v', e.target.value + '%'); this.store.save(); });
     addEventListener('keydown', (e) => this.key(e));
     document.addEventListener('pointerdown', () => { if (this.screen === 'play') this.audio.start(); });
-    if (this.game) { this.game.on = { motes: (n) => this.motes(n), win: (n) => this.win(n), touch: () => this.tip(false), move: (n) => { const u = this.q('[data-a=undo]'); if (u) u.disabled = !n; } }; }
+    if (this.game) { this.game.on = { motes: (n) => this.motes(n), win: (n) => this.win(n), touch: () => this.tip(false), aimed: () => { if (!this.store.data.aim) { this.store.data.aim = 1; this.store.save(); } }, move: (n) => { const u = this.q('[data-a=undo]'); if (u) u.disabled = !n; } }; }
     this.title();
   }
   get t() { return T[this.store.data.lang]; }
@@ -46,9 +45,9 @@ export class UI {
     this.timer = setTimeout(() => { g.load(L); g.fade = 1; g.fadeT = 0; this.hud(); }, this.instant ? 0 : 480);
   }
   hud() {
-    const t = this.t; const L = this.levels[this.cur]; const tip = t.tips[L.id]; const lang = this.store.data.lang; document.title = `${L.name[lang]} · Light Path`;
+    const t = this.t; const L = this.levels[this.cur]; const tip = this.store.data.aim || L.id < 3 ? t.tips[L.id] : t.tips[1]; const lang = this.store.data.lang; document.title = `${L.name[lang]} · Light Path`;
     this.set('play', `<header><button class="ico" data-a="map" aria-label="${t.back}" title="${t.levels}">${IC.back}</button><div class="name"><small>${t.worlds[L.world]} · ${L.id}</small><h2>${L.name[lang]}</h2></div><div class="seeds" aria-label="${t.seeds}">${[0, 1, 2].map(() => `<i>${seed}</i>`).join('')}</div></header><p class="tip ${tip ? 'show' : ''}">${tip ?? ''}</p><div class="syms"></div><footer><button class="ico" data-a="undo" disabled aria-label="${t.undo}" title="${t.undo}">${IC.undo}</button><button class="ico" data-a="restart" aria-label="${t.restart}" title="${t.restart}">${IC.restart}</button><button class="ico" data-a="hint" aria-label="${t.hint}" title="${t.hint}">${IC.hint}</button><button class="ico" data-a="settings" aria-label="${t.set}" title="${t.set}">${IC.gear}</button></footer>`);
-    this.touches = 0; this.game.motes = -1; if (L.id === 1) { const P = this.game.pieces.find((p) => isTurnable(p.p)); P.guide = this.game.guide = true; }
+    this.touches = 0; this.game.motes = -1; this.handEl = null; if (!this.game.history.length && (L.id === 1 || L.id === 4 || !this.store.data.aim)) { const n = L.id === 4 && this.store.data.aim ? L.pieces.findIndex((p) => p.rail) : this.game.nextStep(); if (n >= 0) this.game.teach(n); }
     if (this.store.data.sym) { const box = this.q('.syms'); this.marks = this.game.pieces.filter((P) => (P.p.t === 'goal' || P.p.t === 'filter') && L.pieces.some((p) => p.c && p.c !== 7)).map((P) => { const el = document.createElement('span'); el.textContent = SYM[P.p.c]; el.style.color = CSSCOL[P.p.c]; box.append(el); return [el, P]; }); } else this.marks = null;
   }
   tip() { this.touches = (this.touches ?? 0) + 1; if (this.touches >= 3) this.q('.tip')?.classList.remove('show'); }
@@ -84,5 +83,14 @@ export class UI {
     if (this.q('dialog') || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase();
     if (this.screen === 'play') { if (k === 'z') this.game.undo(); if (k === 'r') this.game.restart(); if (k === 'h') this.game.hint(); if (k === 'escape') this.act('map'); } else if (this.screen === 'end' && (k === 'enter' || k === ' ') && document.activeElement === document.body) this.q('.btn.main')?.click(); else if (this.screen === 'map' && k === 'escape') this.act('home');
   }
-  frame() { if (!this.marks || this.screen !== 'play') return; const v = this.v ??= new THREE.Vector3(); for (const [el, P] of this.marks) { v.copy(P.group.position).setY(1.15).project(this.game.camera); el.style.transform = `translate(-50%,-50%) translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - v.y * 0.5) * innerHeight).toFixed(1)}px)`; } }
+  /** mano que enseña el gesto: se posa en la pieza, arrastra una estela hacia el destino y se levanta */
+  hand() {
+    const G = this.game; const H = this.screen === 'play' && !G.drag && !G.won ? G.hand : null; let el = this.handEl; if (!H) { if (el) el.style.opacity = 0; return; }
+    if (!el?.isConnected) { el = this.handEl = document.createElement('div'); el.className = 'hand'; el.innerHTML = '<i></i><b></b>'; this.root.append(el); }
+    const v = this.v ??= new THREE.Vector3(); const at = ([x, z]) => { v.set(x, 0.35, z).project(G.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }; const [ax, ay] = at(H.a); const [bx, by] = at(H.b); const tap = H.a === H.b;
+    const t = ((G.time - H.t - 1.1) % 2.8) / 2.8; if (G.time - H.t < 1.1) { el.style.opacity = 0; return; } const s = (a, b) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const k = s(0.22, 0.62); const x = ax + (bx - ax) * k; const y = ay + (by - ay) * k; const press = s(0.08, 0.18) * (1 - s(0.72, 0.82)); el.style.opacity = s(0, 0.1) * (1 - s(0.8, 0.95));
+    el.firstChild.style.transform = `translate(${ax}px,${ay}px) rotate(${Math.atan2(y - ay, x - ax)}rad) scaleX(${tap ? 0 : Math.hypot(x - ax, y - ay) / 100})`; el.lastChild.style.transform = `translate(${x}px,${y}px) scale(${1.25 - press * 0.35})`; el.lastChild.style.setProperty('--p', press);
+  }
+  frame() { if (this.game?.level) this.hand(); if (!this.marks || this.screen !== 'play') return; const v = this.v ??= new THREE.Vector3(); for (const [el, P] of this.marks) { v.copy(P.group.position).setY(1.15).project(this.game.camera); el.style.transform = `translate(-50%,-50%) translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - v.y * 0.5) * innerHeight).toFixed(1)}px)`; } }
 }

@@ -86,7 +86,7 @@ export class AudioEngine {
       default:
     }
   }
-  turn(i = 0) { if (!this.ready) return; const t = this.ctx.currentTime + 0.002; this.glassNote(74 + (i % 3), t, 0.035, 0.09, this.revS, [[1, 1], [2.3, 0.6], [4.1, 0.3]]); this.puff(t, 0.07, 0.09, 2400, 1500, 3, 0.15); }
+  turn(i = 0) { if (!this.ready) return; const t = this.ctx.currentTime + 0.002; this.glassNote(this.deg(5 + i) + 12, t, 0.045, 0.32, this.revS, [[1, 1], [2, 0.25], [4.1, 0.12]]); this.puff(t, 0.07, 0.09, 2400, 1500, 3, 0.15); }
   slide() { if (!this.ready) return; const t = this.ctx.currentTime + 0.002; this.puff(t, 0.24, 0.4, 700, 1100, 2, 0.2); this.glassNote(62, t + 0.1, 0.09, 0.16, this.revS, [[1, 1], [2.7, 0.4]]); }
   ui(k = 0) { if (!this.ready) return; this.glassNote(this.deg(7 + k) + 12, this.ctx.currentTime + 0.002, 0.045, 0.7, this.revS, [[1, 1], [2, 0.2]]); }
   win(stars = 3) {

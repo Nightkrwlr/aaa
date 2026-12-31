@@ -4,6 +4,7 @@ Juego de puzles de luz en 3D, relajante, para el navegador: gira y desliza espej
 
 - **15 jardines** en 3 mundos (arena, musgo, hielo), de un solo espejo a rutas con varios colores. Cada nivel tiene 3 semillas de luz opcionales.
 - **Piezas**: espejos, divisores, prismas, filtros de color, portales, campanas, puertas y raíles.
+- **Control**: se apunta la luz, no se giran espejos. Arrastra desde una pieza hacia donde debe ir el rayo, o traza el camino a toques (espejo, siguiente espejo, loto). Una flor de ocho pétalos muestra la dirección. Tocar el raíl trae la pieza.
 - **Todo procedural**: modelos, texturas, sombreadores, música y efectos se generan por código. Cada pieza que toca la luz suena con una nota de la misma escala.
 - Ratón, táctil y teclado; español e inglés; progreso guardado en el navegador; funciona sin conexión tras la primera visita.
 - El botón de Android aparece como «Próximamente».
@@ -16,7 +17,7 @@ npm test                          # los 15 niveles tienen solución, y la guarda
 npm run build                     # dist/
 npx vite preview --port 5181      # sirve dist/ para las herramientas siguientes
 node tools/play.mjs 1 15          # partida completa con ratón real (añade la URL y «t» para pantalla de móvil)
-node tools/touch.mjs              # gestos táctiles: toques, barridos, raíl, dedo apoyado y pellizco
+node tools/touch.mjs              # gestos táctiles: apuntar, trazar a toques, raíl, dedo apoyado y pellizco
 node tools/audio-check.mjs        # niveles de la música y los efectos
 node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 ```

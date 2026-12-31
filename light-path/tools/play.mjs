@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Partida completa con ratón real sobre la build servida: entra desde la portada y resuelve todos los niveles tocando y
- * arrastrando las piezas, como haría una persona. Falla si algún nivel no acaba o si hay errores en consola.
+ * Partida completa con ratón real sobre la build servida: entra desde la portada y resuelve todos los niveles apuntando
+ * la luz desde cada pieza, como haría una persona. Falla si algún nivel no acaba o si hay errores en consola.
  *   node tools/play.mjs [desde] [hasta] [url] [táctil]
  */
 import { createRequire } from 'node:module';
@@ -17,13 +17,14 @@ await p.evaluate((n) => { LP.ui.instant = true; for (let i = 1; i < n; i++) LP.s
 let bad = 0; await p.click('[data-a=play]'); await p.waitForSelector('.play');
 for (let id = Number(from); id <= Number(to); id++) {
   await step(150); await p.evaluate(() => LP.step(2)); const cur = await p.evaluate(() => LP.game.level.id); if (cur !== id) { console.log(`✗ se esperaba el nivel ${id} y está el ${cur}`); bad++; break; }
-  const where = (i) => p.evaluate((k) => { const g = LP.game; const v = g.pieces[k].group.position.clone().setY(0.4).project(g.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }, i);
-  const cell = (i, s) => p.evaluate(([k, q]) => { const g = LP.game; const [x, y] = g.level.pieces[k].rail[q]; const v = g.pieces[k].group.position.clone().set(x - g.cx, 0.35, y - g.cy).project(g.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }, [i, s]);
-  const jobs = await p.evaluate(() => { const L = LP.game.level; return L.pieces.map((q, i) => ({ i, rail: !!q.rail, turn: q.t === 'mirror' || q.t === 'split', s: L.sol.s[i] })).filter((q) => q.turn); });
+  const jobs = await p.evaluate(() => LP.game.level.pieces.map((q, i) => ({ i, rail: !!q.rail, turn: (q.t === 'mirror' || q.t === 'split') && !q.fix })).filter((q) => q.rail || q.turn));
   let clicks = 0;
   for (const j of jobs) {
-    if (j.rail && await p.evaluate((q) => LP.game.state.s[q.i] !== q.s, j)) { const [x, y] = await where(j.i); const [tx, ty] = await cell(j.i, j.s); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move((x + tx) / 2, (y + ty) / 2, { steps: 4 }); await p.mouse.move(tx, ty, { steps: 4 }); await p.mouse.up(); await step(20); clicks++; }
-    for (let k = 0; k < 8 && await p.evaluate((q) => LP.game.state.r[q] !== LP.game.level.sol.r[q], j.i); k++) { const [x, y] = await where(j.i); await p.mouse.click(x, y); await step(5); clicks++; }
+    if (j.rail && await p.evaluate((i) => LP.game.state.s[i] !== LP.game.level.sol.s[i], j.i)) { const [x, y] = await p.evaluate((i) => { const g = LP.game; const [a, c] = g.level.pieces[i].rail[g.level.sol.s[i]]; const v = g.camera.position.clone().set(a - g.cx, 0.1, c - g.cy).project(g.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }, j.i); await p.mouse.click(x, y); await step(20); clicks++; }
+    if (j.turn && await p.evaluate((i) => LP.game.state.r[i] !== LP.game.level.sol.r[i], j.i)) {
+      const [a, z] = await p.evaluate((i) => { const g = LP.game; const inc = g.incoming(i); const r = g.level.sol.r[i]; const ang = inc != null ? ((r - inc) * Math.PI) / 4 : (r * Math.PI) / 8 + Math.PI / 2; const o = g.pieces[i].group.position; const at = (x, y, w) => { const v = o.clone().set(x, y, w).project(g.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }; return [at(o.x, 0.4, o.z), at(o.x + Math.cos(ang) * 1.3, 0.35, o.z + Math.sin(ang) * 1.3)]; }, j.i);
+      await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...z, { steps: 5 }); await p.mouse.up(); await step(20); clicks++;
+    }
   }
   await step(170); await p.evaluate(() => LP.step(2)); const r = await p.evaluate(() => ({ won: LP.game.won, motes: LP.game.motes, screen: LP.ui.screen })); await p.waitForTimeout(60); const ok = r.won && r.motes === 3 && await p.evaluate((n) => LP.store.data.done[n] === 3, id);
   console.log(`${ok ? '✓' : '✗'} nivel ${id} · ${clicks} gestos · ganado ${r.won} · semillas ${r.motes}`); if (!ok) { bad++; await p.screenshot({ path: `/tmp/fallo-${id}.png` }); break; }

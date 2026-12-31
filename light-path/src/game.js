@@ -8,9 +8,11 @@ import { buildIsland } from './gfx/island.js';
 import { buildPiece, buildRail, geos, haloMat } from './gfx/pieces.js';
 import { Beams, Petals } from './gfx/beams.js';
 import { Post } from './gfx/post.js';
+import { Dial } from './gfx/dial.js';
 import { bindInput } from './input.js';
-import { trace, initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
+import { DX, DY, trace, initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
 
+const RAIL_C = new THREE.Color(1, 0.72, 0.36);
 const SPEED = 9; const STEP = Math.PI / 8; const SWING = 0.2; // casillas por segundo · paso de giro · duración del giro
 const { lerp, clamp, damp } = THREE.MathUtils;
 
@@ -31,7 +33,7 @@ export class Game {
     this.sky = new Sky(r); this.scene.add(this.sky.mesh); this.water = new Water(this.quality.refl); this.scene.add(this.water.mesh);
     this.key = new THREE.DirectionalLight(0xffffff, 2); this.key.castShadow = true; this.key.shadow.mapSize.setScalar(this.quality.shadow); this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.025; this.key.shadow.radius = 2.4; this.scene.add(this.key, this.key.target);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); this.scene.add(this.hemi);
-    this.beams = new Beams(r, this.scene, this.quality); this.petals = new Petals(this.scene, []); this.post = new Post(r, this.quality);
+    this.beams = new Beams(r, this.scene, this.quality); this.petals = new Petals(this.scene, []); this.post = new Post(r, this.quality); this.dial = new Dial(this.scene); this.sel = null; this.selEnd = 0; this.focus = 0; this.hand = null;
     this.pieces = []; this.rails = []; this.entries = new Map(); this.dying = []; this.dawn = 0; this.dawnT = 0; this.bakeAt = 0; this.fade = 1; this.fadeT = 1;
     this.cam = { az: 0, pitch: 0.9, dist: 14, tx: 0, ty: 0.2, tz: 0 }; this.camT = { ...this.cam }; this.orbit = { az: 0, pitch: 0, zoom: 1 }; this.par = { x: 0, y: 0 };
     this.ghost = this.makeGhost(); bindInput(this); this.resize(); addEventListener('resize', () => this.resize());
@@ -41,7 +43,7 @@ export class Game {
   load(level, { keep = null } = {}) {
     this.island?.dispose(); this.pieces.forEach((p) => p.dispose()); this.rails.forEach((m) => { m.geometry.dispose(); m.removeFromParent(); });
     this.level = level; const w = this.world = WORLDS[level.world]; this.portrait = this.aspect < 0.85; this.cx = (level.w - 1) / 2; this.cy = (level.h - 1) / 2;
-    this.state = keep ?? initialState(level); this.history = []; this.entries.clear(); this.dying = []; this.won = false; this.solvedAt = 0; this.hinted = -1; this.ghost.visible = false; this.swing = null; this.drag = null;
+    this.state = keep ?? initialState(level); this.history = []; this.entries.clear(); this.dying = []; this.won = false; this.solvedAt = 0; this.hinted = -1; this.ghost.visible = false; this.swing = null; this.drag = null; this.sel = null; this.hand = null;
     this.island = buildIsland(level, w, this.quality, this.portrait); this.scene.add(this.island.group); this.water.palette(w); this.petals.palette(w.leaf[0], w.leaf[1]); this.beams.area(level.w, level.h);
     this.pieces = level.pieces.map((p, i) => { const P = buildPiece(p, w); P.i = i; const [x, y] = cellOf(level, this.state, i); P.px = x - this.cx; P.pz = y - this.cy; P.group.position.set(P.px, 0, P.pz); P.angle = P.angleT = (this.state.r[i] ?? 0) * STEP; this.scene.add(P.group); return P; });
     this.rails = level.pieces.filter((p) => p.rail).map((p) => { const m = buildRail(p.rail.map(([x, y]) => [x - this.cx, y - this.cy])); this.scene.add(m); return m; });
@@ -129,7 +131,7 @@ export class Game {
       if (P.flash > 0) { P.flash -= dt * 1.8; B.glow(P.group.position.x, P.p.t === 'goal' ? 0.5 : BEAM_Y, P.group.position.z, 1.2 + (1 - P.flash) * 1.8, lightColor(P.flashC ?? 7), Math.max(0, P.flash) ** 2 * 1.1, 1); }
     });
     for (const [i, e] of hitNow) { const P = this.pieces[i]; P.flash = 1; P.flashC = e.g.c; if (P.p.t !== 'goal' && P.p.t !== 'gate' && P.p.t !== 'rock' && P.p.t !== 'src') this.chime(P, P.p.t, e.depth); }
-    B.end();
+    this.updateDial(dt); B.end();
     const T = this.T; let nLit = 0; let n = 0; this.pieces.forEach((P) => { if (P.p.t === 'goal') { n++; if (P.target) nLit++; } }); this.audio.layer = nLit / Math.max(1, n);
     const motes = this.pieces.filter((P) => P.p.t === 'mote' && P.target).length; if (motes !== this.motes) { this.motes = motes; this.on.motes?.(motes); }
     if (!this.titleMode && T.solved && done && nLit === n && !this.won && !this.drag) { if (!this.solvedAt) this.solvedAt = now; if (now - this.solvedAt > 0.55) this.win(); } else if (!T.solved) this.solvedAt = 0;
@@ -138,28 +140,68 @@ export class Game {
 
   // ── acciones ──────────────────────────────────────────
   push() { this.history.push(cloneState(this.state)); if (this.history.length > 200) this.history.shift(); this.on.move?.(this.history.length); }
-  turn(i, dir = 1, record = true) {
-    if (this.won || this.titleMode || !isTurnable(this.level.pieces[i])) return; if (record) this.push(); const P = this.pieces[i]; this.state.r[i] = (((this.state.r[i] + dir) % 8) + 8) % 8; P.angleT += dir * STEP; this.swing = { i, end: this.time + SWING }; this.audio.turn(this.state.r[i]); this.touched(i); this.recompute(); this.shadowDirty = 3;
+  turn(i, dir = 1, record = true) { return this.setR(i, this.state.r[i] + dir, record); }
+  /** orienta una pieza por el camino corto; devuelve si ha cambiado algo */
+  setR(i, r, record = true) {
+    r = ((r % 8) + 8) % 8; if (this.won || this.titleMode || !isTurnable(this.level.pieces[i]) || this.state.r[i] === r) return false; if (record) this.push(); const P = this.pieces[i];
+    const d = ((r - this.state.r[i] + 12) % 8) - 4; this.state.r[i] = r; P.angleT += d * STEP; this.swing = { i, end: this.time + SWING }; this.audio.turn(r); this.touched(i); this.recompute(); this.shadowDirty = 3; return true;
+  }
+  /** olvida el último apunte del historial (el gesto terminó donde empezó) */
+  forget() { this.history.pop(); this.on.move?.(this.history.length); }
+  /** dirección con la que llega la luz a una pieza (0..7) o null si está a oscuras; cuenta también la que pasa rozando */
+  incoming(i) {
+    const [x, y] = cellOf(this.level, this.state, i);
+    for (const g of this.T.segs) { if (g.from === i) continue; const n = Math.max(Math.abs(g.x1 - g.x0), Math.abs(g.y1 - g.y0)); for (let k = 1; k <= n; k++) if (g.x0 + DX[g.d] * k === x && g.y0 + DY[g.d] * k === y) return g.d; }
+    return null;
+  }
+  /** orientación con la que la pieza i enviaría su luz directamente a la pieza j, o null si no puede */
+  link(i, j) {
+    const inc = this.incoming(i); if (inc == null || i === j) return null; const [x, y] = cellOf(this.level, this.state, i); const [u, v] = cellOf(this.level, this.state, j); const dx = u - x; const dy = v - y; if (dx && dy && Math.abs(dx) !== Math.abs(dy)) return null;
+    const d = DX.findIndex((q, k) => q === Math.sign(dx) && DY[k] === Math.sign(dy)); const r = (d + inc) % 8; const st = cloneState(this.state); st.r[i] = r; return trace(this.level, st).segs.some((g) => g.from === i && g.d === d && g.end === j) ? r : null;
+  }
+  select(P, secs = 0) { this.sel = P; this.selEnd = this.time + secs; }
+  updateDial(dt) {
+    if (this.sel && !this.drag && this.time > this.selEnd) this.sel = null; if (this.won || this.titleMode) this.sel = null; const P = this.sel; const D = this.drag?.kind === 'aim' ? this.drag : null;
+    if (P) { const inc = D ? D.inc : this.incoming(P.i); const r = this.state.r[P.i]; const lit = inc != null; let dir = lit ? ((r - inc) * Math.PI) / 4 : r * STEP + Math.PI / 2; if (!lit && D?.hand != null && Math.cos(D.hand - dir) < 0) dir += Math.PI; this.dial.update(dt, this.time, P, dir, D?.hand ?? null, lit ? ((inc + 4) * Math.PI) / 4 : null, lit ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.75, 0.85, 1))); } else this.dial.update(dt, this.time, null);
+    this.focus += ((D?.moved ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
+    // casillas libres de los raíles: cuentas de luz que invitan a tocarlas
+    if (!this.won) for (const Q of this.pieces) if (Q.p.rail) Q.p.rail.forEach(([x, y], k) => { if (k !== this.state.s[Q.i]) this.beams.glow(x - this.cx, 0.1, y - this.cy, 0.3, RAIL_C, 0.55 + 0.25 * Math.sin(this.time * 2.4 - k * 0.9)); });
   }
   slideTo(i, s, record = true) { if (this.won || this.state.s[i] === s) return; if (record) this.push(); this.state.s[i] = s; this.swing = null; this.audio.slide(); this.touched(i); this.recompute(); }
-  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } if (this.hinted === i && this.level.sol.r[i] === this.state.r[i] && this.level.sol.s[i] === this.state.s[i]) this.clearHint(); this.on.touch?.(); }
+  touched(i) { if (this.guide) { this.pieces.forEach((P) => { P.guide = false; }); this.guide = false; } this.hand = null; if (this.hinted === i && this.level.sol.r[i] === this.state.r[i] && this.level.sol.s[i] === this.state.s[i]) this.clearHint(); }
   restore(st) { this.swing = null; this.pieces.forEach((P, i) => { const d = st.r[i] - this.state.r[i]; const k = ((d % 8) + 12) % 8 - 4; P.angleT += k * STEP; }); this.state = cloneState(st); this.clearHint(); this.recompute(); this.audio.slide(); this.on.move?.(this.history.length); }
   undo() { if (!this.won && this.history.length) this.restore(this.history.pop()); }
   restart() { if (this.won) { this.load(this.level); return; } if (this.history.length) { this.history = []; this.restore(initialState(this.level)); } }
   makeGhost() { const g = geos(); const G = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.05, 0.42), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }); const a = new THREE.Mesh(g.ring, m); const b = new THREE.Mesh(g.halo, haloMat()); const c = new THREE.Mesh(g.disc, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.65, 0.25), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })); c.position.y = BEAM_Y; a.scale.setScalar(1.0); G.add(a, b, c); G.visible = false; G.renderOrder = 30; this.scene.add(G); this.ghostM = [m, b.material, c.material]; return G; }
   /** señala la siguiente pieza por colocar siguiendo el camino de la luz y muestra su silueta */
   hint() {
-    if (this.won || this.titleMode) return; const L = this.level; const good = trace(L, L.sol); const order = []; good.segs.forEach((g) => { if (g.end >= 0 && !order.includes(g.end)) order.push(g.end); });
-    for (const i of order) { const p = L.pieces[i]; if (!isTurnable(p) && !p.rail) continue; if (this.state.r[i] === L.sol.r[i] && this.state.s[i] === L.sol.s[i]) continue; const [x, y] = cellOf(L, L.sol, i); this.hinted = i; this.ghost.position.set(x - this.cx, 0, y - this.cy); this.ghost.rotation.y = -L.sol.r[i] * STEP; this.ghost.visible = true; this.pieces.forEach((P) => { P.guide = false; }); this.pieces[i].guide = this.guide = true; this.audio.ui(2); return; }
+    const i = this.nextStep(); if (i < 0) return; const L = this.level; const [x, y] = cellOf(L, L.sol, i); this.hinted = i; this.ghost.position.set(x - this.cx, 0, y - this.cy); this.ghost.rotation.y = -L.sol.r[i] * STEP; this.ghost.visible = true; this.teach(i); this.audio.ui(2);
   }
-  clearHint() { this.hinted = -1; this.ghost.visible = false; }
+  nextStep() {
+    if (this.won || this.titleMode) return -1; const L = this.level; const order = []; (this.good ??= new Map()).has(L.id) || this.good.set(L.id, trace(L, L.sol)); this.good.get(L.id).segs.forEach((g) => { if (g.end >= 0 && !order.includes(g.end)) order.push(g.end); });
+    return order.find((i) => (isTurnable(L.pieces[i]) || L.pieces[i].rail) && (this.state.r[i] !== L.sol.r[i] || this.state.s[i] !== L.sol.s[i])) ?? -1;
+  }
+  /** gesto que enseña la mano animada: apuntar desde la pieza i hacia su destino o tocar su casilla del raíl */
+  teach(i) {
+    const L = this.level; const [x, y] = cellOf(L, L.sol, i); const a = [x - this.cx, y - this.cy]; this.pieces.forEach((P) => { P.guide = P.i === i; }); this.guide = true; if (this.state.s[i] !== L.sol.s[i]) { this.hand = { i, a, b: a, t: this.time }; return; }
+    const g = this.good.get(L.id).segs.find((q) => q.from === i && (L.pieces[i].t !== 'split' || q.d === (((L.sol.r[i] - (this.incoming(i) ?? 0)) % 8) + 8) % 8)); if (!g) return; const n = Math.min(1, 2.6 / g.len); this.hand = { i, a, b: [a[0] + (g.x1 - g.x0) * n, a[1] + (g.y1 - g.y0) * n], t: this.time };
+  }
+  clearHint() { this.hinted = -1; this.ghost.visible = false; this.hand = null; }
   win() {
     this.won = true; this.clearHint(); const goals = this.pieces.filter((P) => P.p.t === 'goal'); const g = goals[goals.length - 1].group.position; this.wakeR = 0; U.uWake.value.set(g.x, g.z, 0, 0); this.dawnT = 1; this.fit(); this.camEase = 4.2; this.audio.win(this.motes); navigator.vibrate?.([20, 60, 30]); this.on.win?.(this.motes);
   }
 
   // ── entrada ───────────────────────────────────────────
-  screenOf(P) { const v = (this.pv ??= new THREE.Vector3()).copy(P.group.position).setY(0.4).project(this.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (0.5 - v.y * 0.5) * innerHeight]; }
-  pickAt(x, y, touch = false) { const v = new THREE.Vector3(); let best = null; let bd = 1e9; for (const P of this.pieces) { if (!isTurnable(P.p) && !isMovable(P.p)) continue; v.copy(P.group.position).setY(0.4); const d = v.distanceTo(this.camera.position); const rad = Math.max(touch ? 38 : 26, ((touch ? 0.72 : 0.62) * innerHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * d)); v.project(this.camera); const q = Math.hypot((v.x * 0.5 + 0.5) * innerWidth - x, (0.5 - v.y * 0.5) * innerHeight - y); if (q < rad && q < bd) { bd = q; best = P; } } return best; }
+  /** qué hay bajo el dedo: una pieza o una casilla libre de raíl; gana lo más cercano */
+  hitAt(x, y, touch = false) {
+    const v = this.hv ??= new THREE.Vector3(); let best = null; let bd = 1e9; const unit = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.cam.dist);
+    const near = (X, Y, Z, rad, o) => { v.set(X, Y, Z).project(this.camera); const q = Math.hypot((v.x * 0.5 + 0.5) * innerWidth - x, (0.5 - v.y * 0.5) * innerHeight - y); if (q < rad && q < bd) { bd = q; best = o; } };
+    for (const P of this.pieces) {
+      const turn = isTurnable(P.p); if (!turn && !isMovable(P.p)) continue; const g = P.group.position; near(g.x, 0.4, g.z, Math.max(touch ? 40 : 26, unit * (touch ? 0.75 : 0.62)), { P, turn });
+      if (P.p.rail) P.p.rail.forEach(([a, b], k) => { if (k !== this.state.s[P.i]) near(a - this.cx, 0.1, b - this.cy, Math.max(touch ? 30 : 20, unit * 0.5), { P, turn, slot: k }); });
+    }
+    return best;
+  }
   ground(x, y) { const r = this.ray ??= new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.camera); const d = r.ray.direction; const o = r.ray.origin; const t = (0.35 - o.y) / d.y; return [o.x + d.x * t, o.z + d.z * t]; }
   // ── bucle ─────────────────────────────────────────────
   update(dt) {
@@ -178,7 +220,7 @@ export class Game {
   }
   render() {
     const f = this.post.mFin.uniforms; const cam = this.camera; f.uTime.value = this.time; f.uFade.value = this.fade < 0.004 ? 0 : this.fade; const low = this.won || this.titleMode;
-    const dist = this.cam.dist; f.uCam.value.z = dist; f.uCam.value.w = low ? Math.max(4, dist * 0.42) : Math.max(this.level.w, this.level.h) * 0.62; f.uDof.value = low ? 0.55 : 0.9; const v = (this.sv ??= new THREE.Vector3()).copy(U.uSunDir.value).multiplyScalar(300).add(cam.position); v.project(cam); const vis = v.z < 1 ? clamp(1.35 - Math.max(Math.abs(v.x), Math.abs(v.y)), 0, 1) : 0; f.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, vis); f.uSunC.value.copy(U.uSunCol.value); f.uExp.value = lerp(1.3, 0.98, this.dawn);
+    const dist = this.cam.dist; f.uCam.value.z = dist; f.uCam.value.w = low ? Math.max(4, dist * 0.42) : Math.max(this.level.w, this.level.h) * 0.62; f.uDof.value = low ? 0.55 : 0.9; const v = (this.sv ??= new THREE.Vector3()).copy(U.uSunDir.value).multiplyScalar(300).add(cam.position); v.project(cam); const vis = v.z < 1 ? clamp(1.35 - Math.max(Math.abs(v.x), Math.abs(v.y)), 0, 1) : 0; f.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, vis); f.uSunC.value.copy(U.uSunCol.value); f.uExp.value = lerp(1.3, 0.98, this.dawn) * (1 - 0.2 * this.focus);
     // la sombra solo se rehace cuando algo se mueve; el resto del tiempo, a ritmo lento para las piezas que flotan
     this.frame = (this.frame ?? 0) + 1; if (this.shadowDirty > 0 || this.frame % (this.quality.high ? 3 : this.lite ? 24 : 10) === 0) { this.renderer.shadowMap.needsUpdate = true; this.shadowDirty--; }
     // los reflejos del agua cambian despacio y desde arriba apenas se ven: no hace falta rehacerlos en cada fotograma
