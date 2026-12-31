@@ -34,7 +34,7 @@ function pass(level, pose, openGates) {
       let at = t; let x = b.x + b.dx * t; let y = b.y + b.dy * t;
       if (p.t === 'mirror' || p.t === 'split') {
         const mx = Math.cos(P.a); const my = Math.sin(P.a); const cross = b.dx * my - b.dy * mx; if (Math.abs(cross) < EDGE) continue;
-const u = (ey * b.dx - ex * b.dy) / cross; if (Math.abs(u) > GLASS) continue; x = P.x + mx * u; y = P.y + my * u; at = (x - b.x) * b.dx + (y - b.y) * b.dy; if (at <= 0.02) continue; // punto del cristal al que llega
+const u = (ex * b.dy - ey * b.dx) / cross; if (Math.abs(u) > GLASS) continue; x = P.x + mx * u; y = P.y + my * u; at = (x - b.x) * b.dx + (y - b.y) * b.dy; if (at <= 0.02) continue; // punto del cristal al que llega
       } else if (p.t === 'rock' || p.t === 'gate' || p.t === 'src') { at = t - cap * 0.85; x = b.x + b.dx * at; y = b.y + b.dy * at; }
       if (at < len) { len = Math.max(0.01, at); end = i; hx = x; hy = y; }
     }

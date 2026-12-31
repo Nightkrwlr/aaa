@@ -122,18 +122,18 @@ export class Game {
       if (now < e.show || now < e.t0) { done = false; continue; }
       const f = this.front(e, now); draw(e, 1, f); if (f < e.g.len - 1e-3) done = false;
       for (const h of e.g.hits) if (f >= h.at) { lit.set(h.i, (lit.get(h.i) ?? 0) | e.g.c); if (!e.fired.has(h.i)) { e.fired.add(h.i); hitNow.push([h.i, e]); } }
-      if (e.g.end >= 0 && f >= e.g.len - 1e-3) { lit.set(e.g.end, (lit.get(e.g.end) ?? 0) | e.g.c); if (!e.fired.has('end')) { e.fired.add('end'); hitNow.push([e.g.end, e]); } }
+      if (e.g.end >= 0 && f >= e.g.len - 1e-3) { if (this.free) this.pieces[e.g.end].at = [e.g.x1 - cx, e.g.y1 - cy]; lit.set(e.g.end, (lit.get(e.g.end) ?? 0) | e.g.c); if (!e.fired.has('end')) { e.fired.add('end'); hitNow.push([e.g.end, e]); } }
     }
     this.dying = this.dying.filter((e) => { const k = 1 - (now - e.die) / (e.fast ? 0.05 : 0.22); if (k <= 0 || e.die < e.t0) return false; draw(e, k * k, this.front(e, e.die)); return true; });
     // barrido continuo durante el giro
     const S = this.swing ?? (this.state.free != null ? { i: this.state.free, end: Infinity } : null); if (S) { const P = this.pieces[S.i]; if (now >= S.end) this.swing = null; else for (const e of this.entries.values()) if (e.g.end === S.i || e.g.hits.some((h) => h.i === S.i)) { if (this.front(e, now) < e.g.len - 1e-3) continue; const a = 2 * P.angle - (e.g.d * Math.PI) / 4; const x = P.group.position.x; const z = P.group.position.z; const L = this.cast(x, z, a, P); B.seg(x, z, x + Math.cos(a) * L, z + Math.sin(a) * L, lightColor(e.g.c), 0.85, e.g.start + e.g.len, L >= 11); } }
     // estado de las piezas
     this.pieces.forEach((P, i) => {
-      const t = P.p.t; const m = lit.get(i) ?? 0;
+      const t = P.p.t; const m = lit.get(i) ?? 0; const [hx, hz] = t !== 'goal' && P.at ? P.at : [P.group.position.x, P.group.position.z]; // donde da la luz
       if (t === 'src') return; if (t === 'goal') { const ok = m === P.p.c; P.partial = m && !ok ? 1 : 0; if (ok && !P.target) this.chime(P, 'goal', 2); P.light(ok, m); } else if (t === 'gate') { let open = false; this.pieces.forEach((Q, j) => { if (Q.p.t === 'bell' && Q.p.g === P.p.g && lit.has(j)) open = true; }); if (open && !P.target) this.chime(P, 'gate', 0); P.light(open, m); } else P.light(!!m, m);
       for (const g of P.glows) B.glow(P.group.position.x, g.y, P.group.position.z, g.size(), g.color, g.k(), t === 'src' ? 1 : 0);
-      if (m && (t === 'mirror' || t === 'split' || t === 'prism')) B.glow(P.group.position.x, BEAM_Y, P.group.position.z, 1.15, lightColor(m), 0.55 * P.lit, 1);
-      if (P.flash > 0) { P.flash -= dt * 1.8; B.glow(P.group.position.x, P.p.t === 'goal' ? 0.5 : BEAM_Y, P.group.position.z, 1.2 + (1 - P.flash) * 1.8, lightColor(P.flashC ?? 7), Math.max(0, P.flash) ** 2 * 1.1, 1); }
+      if (m && (t === 'mirror' || t === 'split' || t === 'prism')) B.glow(hx, BEAM_Y, hz, 1.15, lightColor(m), 0.55 * P.lit, 1);
+      if (P.flash > 0) { P.flash -= dt * 1.8; B.glow(hx, P.p.t === 'goal' ? 0.5 : BEAM_Y, hz, 1.2 + (1 - P.flash) * 1.8, lightColor(P.flashC ?? 7), Math.max(0, P.flash) ** 2 * 1.1, 1); }
     });
     for (const [i, e] of hitNow) { const P = this.pieces[i]; P.flash = 1; P.flashC = e.g.c; if (P.p.t !== 'goal' && P.p.t !== 'gate' && P.p.t !== 'rock' && P.p.t !== 'src') this.chime(P, P.p.t, e.depth); }
     this.updateRing(dt); B.end();
