@@ -40,6 +40,9 @@ Segundo juego del repositorio: el shooter isométrico **Operación Eclipse**, re
 cd eclipse && npm install && npm run build     # dist/eclipse.html
 ```
 
+## Light Path (`light-path/`)
+Tercer juego del repositorio: puzles de luz en 3D, relajantes. Proyecto independiente, publicado en https://fr1day.es/light-path/: ver [light-path/README.md](light-path/README.md).
+
 ## Documentación
 | Documento | Contenido |
 |---|---|

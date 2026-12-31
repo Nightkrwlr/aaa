@@ -1,0 +1,12 @@
+# Light Path: tipos MIME y caché
+AddType application/manifest+json .webmanifest
+<IfModule mod_headers.c>
+  # la página y el service worker se revalidan siempre: las versiones nuevas llegan al instante
+  <FilesMatch "(\.html|sw\.js)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # ficheros con huella en el nombre
+  <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|css|woff2)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
