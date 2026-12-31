@@ -4,7 +4,7 @@ Juego de puzles de luz en 3D, relajante, para el navegador: gira y desliza espej
 
 - **15 jardines** en 3 mundos (arena, musgo, hielo), de un solo espejo a rutas con varios colores. Cada nivel tiene 3 semillas de luz opcionales.
 - **Piezas**: espejos, divisores, prismas, filtros de color, portales, campanas, puertas y raíles.
-- **Control**: se apunta la luz, no se giran espejos. Arrastra desde una pieza hacia donde debe ir el rayo, o traza el camino a toques (espejo, siguiente espejo, loto). Una flor de ocho pétalos muestra la dirección. Tocar el raíl trae la pieza.
+- **Control**: tocar un espejo abre su aro; al girarlo con el dedo, el espejo y el rayo giran a la vez y encajan en 8 posiciones. Las piezas con raíl se arrastran. El movimiento se calcula por fotograma, no por evento táctil (`src/input.js`), para que sea suave en cualquier móvil.
 - **Todo procedural**: modelos, texturas, sombreadores, música y efectos se generan por código. Cada pieza que toca la luz suena con una nota de la misma escala.
 - Ratón, táctil y teclado; español e inglés; progreso guardado en el navegador; funciona sin conexión tras la primera visita.
 - El botón de Android aparece como «Próximamente».
@@ -17,7 +17,7 @@ npm test                          # los 15 niveles tienen solución, y la guarda
 npm run build                     # dist/
 npx vite preview --port 5181      # sirve dist/ para las herramientas siguientes
 node tools/play.mjs 1 15          # partida completa con ratón real (añade la URL y «t» para pantalla de móvil)
-node tools/touch.mjs              # gestos táctiles: apuntar, trazar a toques, raíl, dedo apoyado y pellizco
+node tools/touch.mjs              # gestos táctiles: precisión y suavidad del aro, raíl, dedo apoyado y pellizco
 node tools/audio-check.mjs        # niveles de la música y los efectos
 node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 ```
@@ -31,15 +31,6 @@ node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 | `src/audio` | música generativa y efectos (WebAudio) |
 | `src/ui` | pantallas, textos y estilos |
 | `tools` | búsqueda de niveles, capturas y comprobaciones |
-
-## Prototipo del aro (sin publicar en la web)
-Otro control en estudio, solo en el nivel 4: se toca un espejo, aparece un aro y se gira con el dedo; la pieza del raíl se arrastra. No afecta al juego normal.
-```bash
-npm run build:aro                                   # dist-aro/
-npx vite preview --outDir dist-aro --port 5183
-node tools/ring.mjs                                 # precisión del giro con eventos táctiles
-python3 tools/solo.py salida.html                   # un único HTML para compartirlo
-```
 
 ## Publicar en Hostinger
 Destino: carpeta `light-path` dentro de `public_html` de `fr1day.es`. No se toca ninguna otra carpeta.

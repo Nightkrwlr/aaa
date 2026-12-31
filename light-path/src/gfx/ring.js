@@ -1,4 +1,4 @@
-/** Prototipo: aro de giro alrededor de una pieza, con dos asas unidas al eje del espejo y una marca por cada posición. */
+/** Aro de giro alrededor de una pieza, con dos asas unidas al eje del espejo y una marca por cada posición. */
 import * as THREE from 'three';
 export const RING_Y = 0.35;
 export class Ring {
