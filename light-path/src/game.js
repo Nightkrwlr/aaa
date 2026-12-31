@@ -10,6 +10,8 @@ import { Beams, Petals } from './gfx/beams.js';
 import { Post } from './gfx/post.js';
 import { Dial } from './gfx/dial.js';
 import { bindInput } from './input.js';
+import { bindRing } from './input-ring.js';
+import { Ring, RING_Y } from './gfx/ring.js';
 import { DX, DY, trace, initialState, cloneState, cellOf, isTurnable, isMovable } from './core/optics.js';
 
 const RAIL_C = new THREE.Color(1, 0.72, 0.36);
@@ -36,7 +38,7 @@ export class Game {
     this.beams = new Beams(r, this.scene, this.quality); this.petals = new Petals(this.scene, []); this.post = new Post(r, this.quality); this.dial = new Dial(this.scene); this.sel = null; this.selEnd = 0; this.focus = 0; this.hand = null;
     this.pieces = []; this.rails = []; this.entries = new Map(); this.dying = []; this.dawn = 0; this.dawnT = 0; this.bakeAt = 0; this.fade = 1; this.fadeT = 1;
     this.cam = { az: 0, pitch: 0.9, dist: 14, tx: 0, ty: 0.2, tz: 0 }; this.camT = { ...this.cam }; this.orbit = { az: 0, pitch: 0, zoom: 1 }; this.par = { x: 0, y: 0 };
-    this.ghost = this.makeGhost(); bindInput(this); this.resize(); addEventListener('resize', () => this.resize());
+    this.ghost = this.makeGhost(); if (opts.ring) { this.ring = new Ring(this.scene); bindRing(this); } else bindInput(this); this.resize(); addEventListener('resize', () => this.resize());
   }
 
   // ── carga ─────────────────────────────────────────────
@@ -69,7 +71,7 @@ export class Game {
     if (this.won) { Object.assign(c, { az: sunAz + (this.aspect < 0.85 ? 0.03 : 0.16) + wrapNear(this.cam.az, sunAz), pitch: this.aspect < 0.85 ? 0.175 : 0.19, dist: Math.max(L.w, L.h) * (this.aspect < 0.85 ? 2.7 : 1.3) + 4.5, tx: 0, ty: this.aspect < 0.85 ? 0.7 : 0.95, tz: 0 }); return; }
     const long = this.aspect < 0.85 && L.w > L.h; c.az = long ? Math.PI / 2 : 0; c.pitch = this.aspect < 0.85 ? 1.0 : 0.86; c.tx = 0; c.ty = 0.2; c.tz = 0;
     const cam = this.probe ??= new THREE.PerspectiveCamera(); cam.fov = this.camera.fov; cam.aspect = this.aspect; cam.near = 0.1; cam.far = 100; cam.updateProjectionMatrix(); const v = new THREE.Vector3();
-    const X = L.w / 2 + 0.25; const Z = L.h / 2 + 0.25; const top = this.aspect < 0.85 ? 0.74 : 0.8; const bot = this.aspect < 0.85 ? -0.68 : -0.69; let lo = 5; let hi = 60; let shift = 0;
+    const pad = this.ring && this.aspect < 0.85 ? 0.82 : 0.25; const X = L.w / 2 + pad; const Z = L.h / 2 + pad; const top = this.aspect < 0.85 ? 0.74 : 0.8; const bot = this.aspect < 0.85 ? -0.68 : -0.69; let lo = 5; let hi = 60; let shift = 0;
     for (let n = 0; n < 22; n++) { const d = (lo + hi) / 2; this.place(cam, { ...c, dist: d }); cam.updateMatrixWorld(); let ax = 0; let y0 = 9; let y1 = -9; for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const h of [0, 1]) { v.set(sx * X, h, sz * Z).project(cam); ax = Math.max(ax, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); } const ok = ax < 0.94 && (y1 - y0) < top - bot; shift = (y1 + y0) / 2 - (top + bot) / 2; if (ok) hi = d; else lo = d; }
     c.dist = hi; const k = shift * hi * Math.tan((cam.fov * Math.PI) / 360) / Math.sin(c.pitch); c.tx = -Math.sin(c.az) * k; c.tz = -Math.cos(c.az) * k;
   }
@@ -121,7 +123,7 @@ export class Game {
     }
     this.dying = this.dying.filter((e) => { const k = 1 - (now - e.die) / (e.fast ? 0.05 : 0.22); if (k <= 0 || e.die < e.t0) return false; draw(e, k * k, this.front(e, e.die)); return true; });
     // barrido continuo durante el giro
-    const S = this.swing; if (S) { const P = this.pieces[S.i]; if (now >= S.end) this.swing = null; else for (const e of this.entries.values()) if (e.g.end === S.i || e.g.hits.some((h) => h.i === S.i)) { if (this.front(e, now) < e.g.len - 1e-3) continue; const a = 2 * P.angle - (e.g.d * Math.PI) / 4; const x = P.group.position.x; const z = P.group.position.z; const L = this.cast(x, z, a, P); B.seg(x, z, x + Math.cos(a) * L, z + Math.sin(a) * L, lightColor(e.g.c), 0.85, e.g.start + e.g.len, L >= 7); } }
+    const S = this.swing ?? (this.state.free != null ? { i: this.state.free, end: Infinity } : null); if (S) { const P = this.pieces[S.i]; if (now >= S.end) this.swing = null; else for (const e of this.entries.values()) if (e.g.end === S.i || e.g.hits.some((h) => h.i === S.i)) { if (this.front(e, now) < e.g.len - 1e-3) continue; const a = 2 * P.angle - (e.g.d * Math.PI) / 4; const x = P.group.position.x; const z = P.group.position.z; const L = this.cast(x, z, a, P); B.seg(x, z, x + Math.cos(a) * L, z + Math.sin(a) * L, lightColor(e.g.c), 0.85, e.g.start + e.g.len, L >= 7); } }
     // estado de las piezas
     this.pieces.forEach((P, i) => {
       const t = P.p.t; const m = lit.get(i) ?? 0;
@@ -146,6 +148,10 @@ export class Game {
     r = ((r % 8) + 8) % 8; if (this.won || this.titleMode || !isTurnable(this.level.pieces[i]) || this.state.r[i] === r) return false; if (record) this.push(); const P = this.pieces[i];
     const d = ((r - this.state.r[i] + 12) % 8) - 4; this.state.r[i] = r; P.angleT += d * STEP; this.swing = { i, end: this.time + SWING }; this.audio.turn(r); this.touched(i); this.recompute(); this.shadowDirty = 3; return true;
   }
+  /** prototipo del aro: orientación r; libre = entre dos posiciones, el rayo barre con el espejo en lugar de encajar */
+  place8(i, r, free) { this.state.r[i] = r; this.state.free = free ? i : undefined; this.swing = free ? null : { i, end: this.time }; this.touched(i); this.recompute(); this.shadowDirty = 3; }
+  /** prototipo del aro: casilla s del raíl; en el aire = entre dos casillas, la luz pasa de largo */
+  carry(i, s, air) { this.state.s[i] = s; this.state.gone = air ? i : undefined; this.swing = null; this.touched(i); this.recompute(); this.shadowDirty = 3; }
   /** olvida el último apunte del historial (el gesto terminó donde empezó) */
   forget() { this.history.pop(); this.on.move?.(this.history.length); }
   /** dirección con la que llega la luz a una pieza (0..7) o null si está a oscuras; cuenta también la que pasa rozando */
@@ -161,10 +167,14 @@ export class Game {
   }
   select(P, secs = 0) { this.sel = P; this.selEnd = this.time + secs; }
   updateDial(dt) {
+    if (this.ring) { if (this.won) this.sel = null; const D = this.drag; const P = this.drag?.mode === 'slide' ? null : this.sel; const px = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.cam.dist); this.ringR = Math.max(1.15, 82 / px); this.ring.update(dt, this.time, P, this.ringR, D?.ring || D?.mode === 'turn' ? D.grip ?? D.hold : null, !(D?.mode === 'turn' && D.free), P && this.incoming(P.i) != null ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.8, 0.88, 1))); this.railBeads(); return; }
     if (this.sel && !this.drag && this.time > this.selEnd) this.sel = null; if (this.won || this.titleMode) this.sel = null; const P = this.sel; const D = this.drag?.kind === 'aim' ? this.drag : null;
     if (P) { const inc = D ? D.inc : this.incoming(P.i); const r = this.state.r[P.i]; const lit = inc != null; let dir = lit ? ((r - inc) * Math.PI) / 4 : r * STEP + Math.PI / 2; if (!lit && D?.hand != null && Math.cos(D.hand - dir) < 0) dir += Math.PI; this.dial.update(dt, this.time, P, dir, D?.hand ?? null, lit ? ((inc + 4) * Math.PI) / 4 : null, lit ? lightColor(P.mask) : (this.pale ??= new THREE.Color(0.75, 0.85, 1))); } else this.dial.update(dt, this.time, null);
     this.focus += ((D?.moved ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 7));
     // casillas libres de los raíles: cuentas de luz que invitan a tocarlas
+    this.railBeads();
+  }
+  railBeads() {
     if (!this.won) for (const Q of this.pieces) if (Q.p.rail) Q.p.rail.forEach(([x, y], k) => { if (k !== this.state.s[Q.i]) this.beams.glow(x - this.cx, 0.1, y - this.cy, 0.3, RAIL_C, 0.55 + 0.25 * Math.sin(this.time * 2.4 - k * 0.9)); });
   }
   slideTo(i, s, record = true) { if (this.won || this.state.s[i] === s) return; if (record) this.push(); this.state.s[i] = s; this.swing = null; this.audio.slide(); this.touched(i); this.recompute(); }
@@ -183,8 +193,8 @@ export class Game {
   }
   /** gesto que enseña la mano animada: apuntar desde la pieza i hacia su destino o tocar su casilla del raíl */
   teach(i) {
-    const L = this.level; const [x, y] = cellOf(L, L.sol, i); const a = [x - this.cx, y - this.cy]; this.pieces.forEach((P) => { P.guide = P.i === i; }); this.guide = true; if (this.state.s[i] !== L.sol.s[i]) { this.hand = { i, a, b: a, t: this.time }; return; }
-    const g = this.good.get(L.id).segs.find((q) => q.from === i && (L.pieces[i].t !== 'split' || q.d === (((L.sol.r[i] - (this.incoming(i) ?? 0)) % 8) + 8) % 8)); if (!g) return; const n = Math.min(1, 2.6 / g.len); this.hand = { i, a, b: [a[0] + (g.x1 - g.x0) * n, a[1] + (g.y1 - g.y0) * n], t: this.time };
+    const L = this.level; const [x, y] = cellOf(L, L.sol, i); const a = [x - this.cx, y - this.cy]; this.pieces.forEach((P) => { P.guide = P.i === i; }); this.guide = true; if (this.state.s[i] !== L.sol.s[i] && !this.ring) { this.hand = { i, a, b: a, t: this.time }; return; }
+    const g = this.good.get(L.id).segs.find((q) => q.from === i && (L.pieces[i].t !== 'split' || q.d === (((L.sol.r[i] - (this.incoming(i) ?? 0)) % 8) + 8) % 8)); if (!g || this.ring) return; const n = Math.min(1, 2.6 / g.len); this.hand = { i, a, b: [a[0] + (g.x1 - g.x0) * n, a[1] + (g.y1 - g.y0) * n], t: this.time };
   }
   clearHint() { this.hinted = -1; this.ghost.visible = false; this.hand = null; }
   win() {
@@ -202,7 +212,7 @@ export class Game {
     }
     return best;
   }
-  ground(x, y) { const r = this.ray ??= new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.camera); const d = r.ray.direction; const o = r.ray.origin; const t = (0.35 - o.y) / d.y; return [o.x + d.x * t, o.z + d.z * t]; }
+  ground(x, y) { const r = this.ray ??= new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.camera); const d = r.ray.direction; const o = r.ray.origin; const t = (RING_Y - o.y) / d.y; return [o.x + d.x * t, o.z + d.z * t]; }
   // ── bucle ─────────────────────────────────────────────
   update(dt) {
     this.time += dt; const t = this.time; U.uTime.value = t; if (!this.level) return;
@@ -211,7 +221,7 @@ export class Game {
     if (this.won) o.az += this.orbit.az * 0.6; c.az += (T.az + o.az - c.az) * k; c.pitch += (clamp(T.pitch + o.pitch, 0.12, 1.4) - c.pitch) * k; c.dist += (T.dist * o.zoom - c.dist) * k; for (const q of ['tx', 'ty', 'tz']) c[q] += (T[q] - c[q]) * k;
     const s = this.sm ??= { x: 0, y: 0 }; s.x = damp(s.x, this.par.x, 2, dt); s.y = damp(s.y, this.par.y, 2, dt); this.place(this.camera, { ...c, az: c.az - s.x * 0.035, pitch: c.pitch + s.y * 0.02 }); this.camera.updateMatrixWorld();
     // piezas
-    this.pieces.forEach((P, i) => { const goal = P.angleT + (P.off || 0); const d = goal - P.angle; P.angle += d * (1 - Math.exp(-dt * (P.held ? 32 : 20))); if (Math.abs(d) < 0.002) P.angle = goal; else this.shadowDirty = 2; const [x, y] = cellOf(this.level, this.state, i); if (P.p.rail) { const px = x - this.cx + (P.sx || 0); const pz = y - this.cy + (P.sz || 0); const g = P.group.position; const m = 1 - Math.exp(-dt * (P.held ? 30 : 16)); if (Math.abs(px - g.x) + Math.abs(pz - g.z) > 0.002) { g.x += (px - g.x) * m; g.z += (pz - g.z) * m; this.shadowDirty = 2; } } P.update(dt, t); });
+    this.pieces.forEach((P, i) => { const goal = P.angleT + (P.off || 0); const d = goal - P.angle; P.angle += d * (1 - Math.exp(-dt * (P.held ? (this.ring ? 70 : 32) : 20))); if (Math.abs(d) < 0.002) P.angle = goal; else this.shadowDirty = 2; const [x, y] = cellOf(this.level, this.state, i); if (P.p.rail) { const px = x - this.cx + (P.sx || 0); const pz = y - this.cy + (P.sz || 0); const g = P.group.position; const m = 1 - Math.exp(-dt * (P.held ? (this.ring ? 60 : 30) : 16)); if (Math.abs(px - g.x) + Math.abs(pz - g.z) > 0.002) { g.x += (px - g.x) * m; g.z += (pz - g.z) * m; this.shadowDirty = 2; } } P.update(dt, t); });
     if (this.ghost.visible) { const q = 0.5 + 0.5 * Math.sin(t * 3.2); this.ghostM[0].opacity = 0.3 + 0.4 * q; this.ghostM[1].uniforms.uA.value = 0.5 + 0.5 * q; this.ghostM[2].opacity = 0.08 + 0.16 * q; }
     // amanecer
     if (this.wakeR != null) { this.wakeR += dt * (1.1 + this.wakeR * 0.42); U.uWake.value.z = Math.min(this.wakeR, 60); this.petals.set(clamp((this.wakeR - 2) / 9, 0, 1) * 0.9); }

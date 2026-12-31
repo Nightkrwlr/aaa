@@ -45,18 +45,18 @@ export class UI {
     this.timer = setTimeout(() => { g.load(L); g.fade = 1; g.fadeT = 0; this.hud(); }, this.instant ? 0 : 480);
   }
   hud() {
-    const t = this.t; const L = this.levels[this.cur]; const tip = this.store.data.aim || L.id < 3 ? t.tips[L.id] : t.tips[1]; const lang = this.store.data.lang; document.title = `${L.name[lang]} · Light Path`;
+    const t = this.t; const L = this.levels[this.cur]; const tip = this.proto ? t.tipRing : this.store.data.aim || L.id < 3 ? t.tips[L.id] : t.tips[1]; const lang = this.store.data.lang; document.title = `${L.name[lang]} · Light Path`;
     this.set('play', `<header><button class="ico" data-a="map" aria-label="${t.back}" title="${t.levels}">${IC.back}</button><div class="name"><small>${t.worlds[L.world]} · ${L.id}</small><h2>${L.name[lang]}</h2></div><div class="seeds" aria-label="${t.seeds}">${[0, 1, 2].map(() => `<i>${seed}</i>`).join('')}</div></header><p class="tip ${tip ? 'show' : ''}">${tip ?? ''}</p><div class="syms"></div><footer><button class="ico" data-a="undo" disabled aria-label="${t.undo}" title="${t.undo}">${IC.undo}</button><button class="ico" data-a="restart" aria-label="${t.restart}" title="${t.restart}">${IC.restart}</button><button class="ico" data-a="hint" aria-label="${t.hint}" title="${t.hint}">${IC.hint}</button><button class="ico" data-a="settings" aria-label="${t.set}" title="${t.set}">${IC.gear}</button></footer>`);
-    this.touches = 0; this.game.motes = -1; this.handEl = null; if (!this.game.history.length && (L.id === 1 || L.id === 4 || !this.store.data.aim)) { const n = L.id === 4 && this.store.data.aim ? L.pieces.findIndex((p) => p.rail) : this.game.nextStep(); if (n >= 0) this.game.teach(n); }
+    this.touches = 0; this.game.motes = -1; this.handEl = null; if (!this.proto && !this.game.history.length && (L.id === 1 || L.id === 4 || !this.store.data.aim)) { const n = L.id === 4 && this.store.data.aim ? L.pieces.findIndex((p) => p.rail) : this.game.nextStep(); if (n >= 0) this.game.teach(n); }
     if (this.store.data.sym) { const box = this.q('.syms'); this.marks = this.game.pieces.filter((P) => (P.p.t === 'goal' || P.p.t === 'filter') && L.pieces.some((p) => p.c && p.c !== 7)).map((P) => { const el = document.createElement('span'); el.textContent = SYM[P.p.c]; el.style.color = CSSCOL[P.p.c]; box.append(el); return [el, P]; }); } else this.marks = null;
   }
-  tip() { this.touches = (this.touches ?? 0) + 1; if (this.touches >= 3) this.q('.tip')?.classList.remove('show'); }
+  tip() { this.touches = (this.touches ?? 0) + 1; if (this.touches >= (this.proto ? 1 : 3)) this.q('.tip')?.classList.remove('show'); }
   motes(n) { this.root.querySelectorAll('.play .seeds i, .seeds i').forEach((el, k) => el.classList.toggle('on', k < n)); }
   win(n) {
     const L = this.levels[this.cur]; const d = this.store.data.done; d[L.id] = Math.max(d[L.id] ?? 0, n); this.store.save(); const t = this.t; const last = this.cur === this.levels.length - 1; const lang = this.store.data.lang;
     this.root.classList.add('won'); this.timer = setTimeout(() => {
       this.set('end', `<section class="card" role="status"><div class="big">${[0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}" style="--d:${k * 0.32 + 0.3}s">${seed}</i>`).join('')}</div><h2>${last ? t.end : L.name[lang]}</h2><p>${n === 3 ? t.perfect : t.missing}</p><nav><button class="ico" data-a="replay" aria-label="${t.again}" title="${t.again}">${IC.restart}</button>${last ? `<button class="btn main" data-a="map"><span>${t.map}</span></button>` : `<button class="btn main" data-a="next"><span>${t.next}</span>${IC.next}</button>`}<button class="ico" data-a="map" aria-label="${t.map}" title="${t.map}">${IC.stars}</button></nav></section>`);
-    }, this.instant ? 0 : 2600);
+    }, this.instant && !this.proto ? 0 : 2600);
   }
   settings() {
     const t = this.t; const D = this.store.data; const seg = (k, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-a="set" data-v="${k}:${v}" class="${String(D[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`; const rng = (k) => `<input type="range" min="0" max="100" value="${Math.round(D[k] * 100)}" style="--v:${Math.round(D[k] * 100)}%" data-vol="${k}" aria-label="${t[k]}">`;

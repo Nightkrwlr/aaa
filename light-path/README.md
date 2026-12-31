@@ -32,6 +32,15 @@ node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 | `src/ui` | pantallas, textos y estilos |
 | `tools` | búsqueda de niveles, capturas y comprobaciones |
 
+## Prototipo del aro (sin publicar en la web)
+Otro control en estudio, solo en el nivel 4: se toca un espejo, aparece un aro y se gira con el dedo; la pieza del raíl se arrastra. No afecta al juego normal.
+```bash
+npm run build:aro                                   # dist-aro/
+npx vite preview --outDir dist-aro --port 5183
+node tools/ring.mjs                                 # precisión del giro con eventos táctiles
+python3 tools/solo.py salida.html                   # un único HTML para compartirlo
+```
+
 ## Publicar en Hostinger
 Destino: carpeta `light-path` dentro de `public_html` de `fr1day.es`. No se toca ninguna otra carpeta.
 1. `npm run build`.
