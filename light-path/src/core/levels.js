@@ -322,3 +322,6 @@ export const LEVELS = [
     ],
   },
 ];
+
+/** nivel de prueba del giro libre: el 4 con una roca cambiada de sitio, porque apuntando en diagonal se resolvía con un solo espejo */
+export const FREE_TEST = { ...LEVELS[3], pieces: LEVELS[3].pieces.map((p) => (p.t === 'rock' && p.x === 4 && p.y === 2 ? { ...p, x: 3 } : p)) };

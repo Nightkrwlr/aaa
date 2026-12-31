@@ -25,8 +25,16 @@ export function bindInput(G) {
   const now = () => G.now?.() ?? performance.now();
   /** nueva posición del dedo, con la hora a la que de verdad se tocó; al frenar se hace caso antes, para no pasarse */
   const aim = (D, to, t) => { const ms = t - D.at; if (ms > 0.5) { const v = ((to - D.to) * 1000) / Math.max(ms, 4); const slowing = v * D.vel < 0 || Math.abs(v) < Math.abs(D.vel); D.vel += (v - D.vel) * (1 - Math.exp(-ms / (slowing ? 10 : 26))); D.at = t; } D.to = to; };
+  /** giro libre: la pieza sigue al dedo y nada más; al soltar se queda exactamente donde se ve. Despacio filtra más, para afinar sin temblor */
+  const stepFree = (D, dt) => {
+    if (D.done) { finish(D); return; }
+    const late = Math.max(0, now() - D.at); if (late > 70) D.vel *= Math.exp(-dt * 18); const k = ease(dt, 30 + 25 * clamp(Math.abs(D.vel) / 2, 0, 1));
+    const goal = clamp(D.to + (D.vel * Math.min(late, 48) * clamp(Math.abs(D.vel) / 1.5, 0, 1)) / 1000, D.lo, D.hi); D.near += (goal - D.near) * k; D.raw += (D.near - D.raw) * k;
+    if (!D.did) { if (Math.abs(D.raw - D.base) < 0.004) return; G.push(); D.did = true; } G.put(D.P.i, D.mode, D.raw); pose(D, D.raw);
+  };
   /** un fotograma de movimiento; lo llama Game.update */
   const step = (D, dt) => {
+    if (G.free) { stepFree(D, dt); return; }
     // los toques llegan a trompicones y con retraso: se sigue hasta ahora con la velocidad que llevaba el dedo, y dos filtros redondean el resto
     const late = Math.max(0, now() - D.at); if (late > 70) D.vel *= Math.exp(-dt * 18);
     const speed = Math.abs(D.vel); if (!D.done) { const goal = clamp(D.to + (D.vel * Math.min(late, 48)) / 1000, D.lo, D.hi); const k = ease(dt, 55); D.near += (goal - D.near) * k; D.raw += (D.near - D.raw) * k; }
@@ -39,14 +47,16 @@ export function bindInput(G) {
     if (D.done && off < 0.002) finish(D);
   };
   const finish = (D) => {
-    if (G.move !== D) return; G.move = null; if (D.free) commit(D, D.n, false); D.P.live = false; if (D.mode === 'turn') D.P.angleT = D.P.angle = D.n * STEP; else D.P.sx = D.P.sz = 0;
+    if (G.move !== D) return; G.move = null;
+    if (G.free) { D.P.live = false; D.P.sx = D.P.sz = 0; if (D.did && Math.abs(D.raw - D.base) < 0.02) G.forget(); if (D.did) G.on.touch?.(); return; }
+    if (D.free) commit(D, D.n, false); D.P.live = false; if (D.mode === 'turn') D.P.angleT = D.P.angle = D.n * STEP; else D.P.sx = D.P.sz = 0;
     if (D.did && (D.mode === 'turn' ? G.state.r[D.P.i] === D.r0 : G.state.s[D.P.i] === D.r0)) G.forget(); if (D.did) G.on.touch?.();
   };
   G.stepMove = (dt) => { if (G.move) step(G.move, dt); }; G.endMove = () => { if (G.move) { G.move.done = true; finish(G.move); } };
   const start = (D, mode) => {
     G.endMove(); D.mode = mode; const { P } = D; P.live = true; const at = mode === 'turn' ? P.angle / STEP : G.state.s[P.i]; Object.assign(D, { raw: at, near: at, to: at, base: at, vel: 0, at: D.at, soft: SOFT, lo: mode === 'turn' ? -Infinity : 0, hi: mode === 'turn' ? Infinity : P.p.rail.length - 1, n: Math.round(at), said: Math.round(at), r0: mode === 'turn' ? G.state.r[P.i] : G.state.s[P.i], acc: 0, pull: 0, free: false, did: false, done: false }); G.move = D;
   };
-  const drop = () => { const D = G.drag; G.drag = null; if (!D) return null; if (D.P && D.touch) D.P.hoverT = 0; if (D.kind === 'cam' && D.touch) G.orbit.az = G.orbit.pitch = 0; if (G.move === D) { D.done = true; D.n = clamp(Math.round(D.to), D.lo, D.hi); if (D.n !== (D.mode === 'turn' ? Math.round(D.P.angle / STEP) : G.state.s[D.P.i])) D.free = true; } return D; };
+  const drop = () => { const D = G.drag; G.drag = null; if (!D) return null; if (D.P && D.touch) D.P.hoverT = 0; if (D.kind === 'cam' && D.touch) G.orbit.az = G.orbit.pitch = 0; if (G.move === D && G.free) D.done = true; else if (G.move === D) { D.done = true; D.n = clamp(Math.round(D.to), D.lo, D.hi); if (D.n !== (D.mode === 'turn' ? Math.round(D.P.angle / STEP) : G.state.s[D.P.i])) D.free = true; } return D; };
 
   c.addEventListener('pointerdown', (e) => {
     const touch = e.pointerType !== 'mouse'; if (!touch && e.button) return; const x = e.clientX; const y = e.clientY; try { c.setPointerCapture(e.pointerId); } catch { /* el puntero ya no está */ }

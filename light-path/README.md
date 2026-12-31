@@ -32,6 +32,15 @@ node tools/icons.mjs              # regenera los iconos desde public/icon.svg
 | `src/ui` | pantallas, textos y estilos |
 | `tools` | búsqueda de niveles, capturas y comprobaciones |
 
+## Prototipo de giro libre (sin publicar en la web)
+En estudio, solo en el nivel 4: cada espejo se queda en el ángulo exacto en que se suelta y la luz sale en su ángulo real (`src/core/free.js`). El juego normal no cambia.
+```bash
+npm run build:libre                                 # dist-libre/
+npx vite preview --outDir dist-libre --port 5183
+node tools/free.mjs                                 # el espejo no se mueve solo, ángulo exacto, raíl, pulso
+python3 tools/solo.py salida.html                   # un único HTML para compartirlo
+```
+
 ## Publicar en Hostinger
 Destino: carpeta `light-path` dentro de `public_html` de `fr1day.es`. No se toca ninguna otra carpeta.
 1. `npm run build`.

@@ -26,7 +26,9 @@ export const cloneState = (st) => ({ r: st.r.slice(), s: st.s.slice() });
 
 export function cellOf(level, state, i) {
   const p = level.pieces[i];
-  return p.rail ? p.rail[state.s[i]] : [p.x, p.y];
+  if (!p.rail) return [p.x, p.y];
+  const s = state.s[i]; const k = Math.floor(s); if (k === s) return p.rail[s];
+  const [ax, ay] = p.rail[k]; const [bx, by] = p.rail[k + 1]; return [ax + (bx - ax) * (s - k), ay + (by - ay) * (s - k)]; // giro libre: entre dos casillas
 }
 
 /** excepción ligera que usa el solucionador: «necesito saber cómo está girada la pieza i» */
